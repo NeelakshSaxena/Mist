@@ -1,0 +1,228 @@
+# Mist v2 — protect → watermark → register → find
+
+`src/mist2/` replaces the v1 watermark engine (kept untouched for reference).
+Run `python -m pytest tests/test_mist2.py` and `python -m scripts.bench_v2`.
+
+## What v1 got wrong, and the fix
+
+| v1 problem (measured) | v2 fix |
+|---|---|
+| Watermark gone after JPEG 90 on real photos; shard count at noise floor by JPEG 75 | Spread-spectrum over ~500 samples/bit, keyed ±1 chips, soft-decision RS decoding. Survives JPEG Q30–Q90 |
+| 1184-bit payload (signature in pixels) | 96 coded bits: 40-bit ID + 24-bit keyed MAC + 4 RS parity bytes. Ed25519 signature lives in the registry |
+| `detected` always True; null-hypothesis shard count 11–64/64 | Accept only if the keyed MAC verifies (false-accept ≤ 2.4e-6 incl. all hypotheses) + chi-square presence p-value |
+| Geometry sync estimated 0°/1.0× for everything, 12–80 s/image | Scale handled by a canonical 512² frame; crop/rotate/perspective by SIFT+RANSAC registration against the registered reference. 5 ms/image direct |
+| "Diffusion resistance" only tested on a blur+noise simulator | Still only simulated here (no weights offline) — see limits |
+| No protection against AI, no way to find copies | `cloak.py`, `fingerprint.py`, `registry.py`, `finder.py` |
+
+## Benchmark (48 real-photo crops, strength 4, 42.2 dB mean PSNR, 0/48 false positives)
+
+TPR = ID verified and correct. AUC = ROC of the `score` statistic vs unmarked images.
+
+| Attack | TPR | | Attack | TPR |
+|---|---|---|---|---|
+| none | 100% | | resize 0.5× / 0.75× / 1.5× | 100% |
+| JPEG 90 / 75 / 50 | 100% | | brightness +20%, contrast −20%, gamma | 100% |
+| JPEG 30 | 92% | | screenshot sim | 100% |
+| WebP 60 | 75% | | social re-share sim (70% + JPEG70 + sharpen) | 96% |
+| blur σ=1.0 / 1.5 | 100% / 96% | | noise σ=4 / 8 | 100% |
+| diffusion **simulator** 0.3 | 100% | | crop / rotate (direct detector) | 0% — handled by the finder, below |
+
+Finder (registry + fingerprint + alignment), 18 images each: JPEG 50, screenshot, mirror,
+crop 20%, rotate 15°: **18/18**; social re-share 18/18; crop20+rot5+resize 0.6: 1/18 (known gap).
+
+## Finding images on the internet — what hashes and crypto can and cannot do
+
+* **SHA-256** finds only byte-identical files. Any re-encode changes it. Use it to bind a
+  record to the exact published file, not to search.
+* **Perceptual hash** (`fingerprint.py`, 256-bit DCT hash + 52 crop/rotation views per image)
+  is what finds modified copies. Genuine matches ≤ ~50 bits, unrelated photos ≥ ~90.
+* **Watermark** confirms authorship of a candidate in 5 ms with a quantified false-accept rate.
+* **Ed25519 + hash chain + Merkle root** (`registry.py`) make the record signed and
+  tamper-evident. Submit `merkle_root` to OpenTimestamps / an RFC 3161 TSA to prove *when*
+  the log existed. You do not need a blockchain to store images or records.
+* Candidates must come from somewhere: your crawler, Common Crawl, or a reverse-image-search
+  provider you are licensed to use (`finder.iter_urls` / `iter_folder`). Mist ships no crawler.
+
+## Protection against AI (`cloak.py`)
+
+PhotoGuard/Mist-style encoder attack: PGD finds a perturbation (L∞ ≤ ε, texture-masked)
+that drags the Stable Diffusion VAE latent toward an unrelated texture. Default ε=4/255
+(~38 dB). ε=6/255 ≈ 35 dB (faint grain), ≥8 is visible.
+
+```bash
+pip install torch diffusers
+python -m src.mist2.cli init --dir mistdata
+python -m src.mist2.cli protect photo.jpg out.png --dir mistdata --cloak   # GPU recommended
+python -m src.mist2.cli verify  repost.jpg --dir mistdata
+python -m src.mist2.cli find    ./downloaded_candidates --dir mistdata
+python -m src.mist2.cli audit   --dir mistdata
+```
+
+`protect` self-calibrates: it embeds, attacks the result (JPEG 75/50, resize, blur, noise)
+and raises the watermark strength until all pass or the 34 dB floor is hit.
+
+## Limits (read before relying on this)
+
+1. **Cloak effectiveness is unverified.** The development sandbox could not download SD weights;
+   only the mechanics are tested (budget respected, loss falls, latent moves, watermark
+   survives). `scripts/eval_ai_protection.py` (below) is the test that settles it — run it on a GPU.
+   Perturbation defences are cost-raising, not guarantees (Hönig et al. 2025, LightShed 2025).
+2. **Real diffusion regeneration is untested.** Pixel-level watermarks are provably removable
+   by noise-then-regenerate attacks (Zhao et al., NeurIPS 2024). Expect the watermark to
+   fail against strong img2img; the fingerprint route is the fallback (still finds it, cannot prove it).
+3. Combined crop + rotate + resize, heavy perspective, and re-creation (redrawing) are not found.
+4. Small images (<300 px) need higher strength / lower quality.
+5. Benchmark images are bundled sample photos cropped many ways — run `bench_v2 --images <COCO dir>`
+   for a number you can quote.
+6. Watermark needs the secret embed key to detect; the registry record is the public proof.
+7. Name clash: an existing anti-style-mimicry tool is also called Mist (psyker-team).
+
+
+---
+
+# Evaluating the AI protection (`scripts/eval_ai_protection.py`)
+
+This is the experiment that decides whether the cloak and the watermark do what the README
+claims. Nothing in it was run with real diffusion weights during development — the
+script's `--dry-run` mode only proves the plumbing (it uses a blur/noise simulator and a
+random VAE, and says so in its output).
+
+## What it measures
+
+For each image it builds three kinds of input and sends every one through a real Stable
+Diffusion img2img pass:
+
+| Condition | What it is | Why |
+|---|---|---|
+| `original` | untouched image | control: how well does SD reproduce an unprotected image? |
+| `wm_only` | watermark + registry, no cloak | control: watermark survival without any cloak |
+| `cloak_eps4`, `cloak_eps6` | cloak + watermark + registry | Mist |
+
+Each is run at several img2img **strengths** (0.3 / 0.5 / 0.7) and after several attacker
+**purification** steps (none, JPEG-75, down/up-resize 0.5, blur σ=1) — because a cloak that
+only works on pristine PNGs is not a defence.
+
+| Measure | Definition |
+|---|---|
+| Invisibility | PSNR / SSIM of published image vs original |
+| Disruption | paired drop in SSIM (and rise in LPIPS) of the AI output vs the *original*, cloaked input vs clean input |
+| Watermark survival | watermark MAC verifies on the AI output |
+| Linked | finder connects the AI output to your registry (watermark **or** fingerprint+alignment) |
+| Proven | linked **and** watermark verified (strong evidence) |
+
+Pass/fail thresholds (all overridable on the command line):
+
+| Criterion | Threshold |
+|---|---|
+| invisibility | median PSNR ≥ 36 dB and SSIM ≥ 0.96 |
+| disruption @ strength 0.5, no purification | SSIM drop ≥ 0.10 and LPIPS rise ≥ 0.10 |
+| survives purification | keeps ≥ 50% of that drop after JPEG-75 |
+| watermark survives AI edit @ 0.3 | ≥ 90% verified |
+| findable after AI edit @ 0.5 | ≥ 90% linked to the registry |
+| cloak does not hurt watermark | survival within 5 points of `wm_only` (JPEG-75 + img2img @ 0.5); reported INCONCLUSIVE if baseline < 20% |
+
+## How to run it
+
+Needs: an NVIDIA GPU with ≥ 8 GB (fp16 SD 1.5 plus an fp32 VAE for the cloak), internet for the
+first weight download (~4 GB), and 30+ of *your own* photos or artwork — use the kind of image you
+actually want to protect, not stock samples.
+
+```bash
+pip install -r requirements-mist2.txt torch diffusers transformers accelerate lpips pillow
+
+# smoke test, ~1 min per image: strength 0.5, no purification
+python -m scripts.eval_ai_protection --images my_photos --max 8 --quick --out runs/smoke
+
+# full run, roughly 3 min per image on a mid-range GPU (estimate, not measured)
+python -m scripts.eval_ai_protection --images my_photos --max 30 --out runs/eval1
+
+# SDXL instead of SD 1.5
+python -m scripts.eval_ai_protection --images my_photos --max 20 --size 1024 \
+    --model stabilityai/stable-diffusion-xl-base-1.0 --vae stabilityai/sdxl-vae --out runs/sdxl
+```
+
+Outputs in `--out`: `report.md` (verdict table + every cell), `results.csv` (per image/run),
+`summary.json`, `grids/*.png` (input | AI output for every condition — **look at these**).
+
+Cloak on SD 1.5 targets the SD 1.5 VAE encoder, so a pass there is a *white-box best case*.
+Passing on SDXL (a different encoder, never optimised against) is the first real transfer test.
+Wording of results: say "reduced SD-1.5 img2img fidelity by X under JPEG-75", not "protects images".
+
+## What I expect — predictions to be checked, not results
+
+These come from the published literature plus the behaviour measured in development. If the
+run disagrees, trust the run.
+
+| Question | Prediction | Confidence |
+|---|---|---|
+| Invisibility at ε=4/255 | PSNR ≈ 36–39 dB, SSIM ≈ 0.96–0.98 (≈ 38.5 dB for the cloak alone on the test VAE; the watermark adds ≈ 1–3 dB) | medium |
+| Disruption on SD 1.5, no purification | visible effect at ε=6, borderline at ε=4. The papers that show strong effects use ε = 8–16/255; Mist's invisibility budget is smaller. **This invisibility-vs-strength tension is the central trade-off.** | medium |
+| Disruption after JPEG-75 / resize / blur | substantially reduced — likely keeps < 50% of the effect. This is where I expect the first FAIL; published work (Hönig et al. ICLR 2025, LightShed) reports purification defeating this class of defence | medium-high |
+| Transfer to SDXL | weaker than SD 1.5, possibly near zero | medium |
+| Watermark after img2img @ 0.3 | partial-to-good survival (somewhere between 50% and 95%) | low — genuinely unknown |
+| Watermark after img2img @ 0.5–0.7 | mostly destroyed (provable for pixel-level marks: Zhao et al., NeurIPS 2024) | high |
+| Linked after img2img @ 0.5 | most outputs still link via fingerprint + alignment, but are "linked", not "proven" | medium |
+| Cloak noise hurting the watermark | small, absorbed by the strength self-calibration in `protect()` | medium |
+
+## How to read the result and decide
+
+| Outcome | Meaning | Do this |
+|---|---|---|
+| Invisibility PASS, disruption PASS, purification PASS | The cloak is a real, measurable speed bump for SD-1.5-class pipelines | Run on SDXL; extend to LoRA/DreamBooth (below); then ship with honest wording |
+| Disruption FAIL at ε=4, PASS at ε=6/8 | Budget too small for the effect | Try ε=6 only with a perceptual (LPIPS-bounded) budget instead of L∞, or accept a "light" mode and say so |
+| Disruption PASS but purification FAIL | Works only on pristine files | Add real JPEG into the PGD loop (differentiable JPEG), more augmentations, ensemble of VAEs; re-run. If still failing, do not market it as protection |
+| Watermark @0.3 FAIL | Pixel-domain mark too fragile for light AI edits | Add a second watermark layer (adopt TrustMark, MIT) and/or embed in lower frequencies at higher strength |
+| Watermark @0.5 FAIL but Linked PASS | Expected. You can still *find* the image and show you registered it first | Rely on registry + timestamp anchor as the evidence; position the watermark as "survives normal sharing", not "survives AI regeneration" |
+| Linked FAIL | Fingerprint too weak | Replace pHash with a learned descriptor (SSCD / DINOv2) + FAISS |
+
+---
+
+# How to proceed
+
+Ordered by what unblocks the most. Each step has an exit criterion so you know when to move on.
+
+**Step 1 — Run the evaluation (you, ~1 day).**
+Smoke test, then the full run on 30+ real images. Commit `runs/<name>/report.md` and a few grids
+(not the full CSV) to the repo, or send them to me.
+*Exit:* a PASS/FAIL table from real weights.
+
+**Step 2 — Tune the cloak against that table (≈ 1 week).**
+Follow the decision table above: budget (L∞ → LPIPS-bounded), differentiable JPEG in the PGD loop,
+ensemble of encoders (SD 1.5 + SDXL VAE), then a UNet-level loss (PhotoGuard "complex", Mist textural
++ SDS) if the encoder-only attack is not enough. Add a LoRA/DreamBooth test: fine-tune on 15–20
+cloaked images and compare generations with a fine-tune on clean ones — the real "training protection" test.
+*Exit:* disruption and purification criteria pass on SD 1.5 **and** SDXL, or you consciously
+downgrade the claim.
+
+**Step 3 — Harden the watermark against AI edits (≈ 1–2 weeks).**
+Benchmark `mist2.watermark` against img2img strengths 0.1–0.5 with the same script. If it falls below
+target, layer TrustMark (or a learned encoder/decoder trained with a diffusion-regeneration noise layer)
+under the same payload/MAC/registry interface.
+*Exit:* ≥ 90% verified @ strength 0.3, and a documented, measured ceiling.
+
+**Step 4 — Make "find it anywhere" real (≈ 2–3 weeks).**
+(a) swap pHash for SSCD or DINOv2 embeddings + a FAISS index; (b) wire `finder.iter_urls` to a real
+candidate source (reverse-image-search provider you are licensed for, or Common Crawl); (c) automate
+daily Merkle-root anchoring with OpenTimestamps and store the proofs; (d) measure precision/recall
+on a few thousand distractor images.
+*Exit:* ≥ 90% recall at < 1 false link per 100k candidates, with the numbers in this doc.
+
+**Step 5 — Product shell (when 1–4 hold).**
+Key management (HSM/KMS instead of key files), a small HTTP API (`protect`, `verify`, `find`),
+a public verification page that shows owner key + timestamp proof, optional C2PA manifest for
+platforms that read it, rate limits, and a threat-model page that states exactly what is and is not claimed.
+
+**What I'd keep out of the claims until measured:** "protects against AI", "survives diffusion",
+"court-grade". What the evidence will support is: *a signed, timestamped, findable record of your
+image that survives normal sharing, plus a measured reduction in how well specific diffusion
+pipelines can edit or imitate it.*
+
+## What I'm expecting from you
+
+1. Run Step 1 and send back `report.md` plus 3–5 grids (including at least one failure).
+2. Tell me which images matter (photos, illustration, faces?) — it changes the cloak budget and the test set.
+3. Tell me the threat you care about most: *style/identity mimicry via fine-tuning*, *img2img edits*,
+   or *just proving ownership of scraped copies*. The roadmap order changes (the LoRA test is first for the
+   first, the watermark work for the third).
+4. Confirm whether the K: drive checkout has changes that are not on GitHub; the `src/mist2/` work lives on
+   branch `claude/funny-darwin-kqkomq`.
