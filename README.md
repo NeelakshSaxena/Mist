@@ -1,5 +1,10 @@
 # 🌫 Mist: Robust Frequency-Domain Watermarking
 
+> **Mist v2 (`src/mist2/`, see [docs/MIST2.md](docs/MIST2.md))** supersedes the v1 engine below:
+> robust short-payload watermark, AI-cloak, signed hash-chained registry and a finder for copies.
+> The v1 sections are kept for history.
+
+
 Mist is a professional-grade image watermarking system designed for forensic traceability and copyright protection. Unlike simple metadata, Mist embeds watermarks directly into the image's frequency components, making them resilient to common edits — including **AI diffusion regeneration**.
 
 ## 🎯 Project Overview

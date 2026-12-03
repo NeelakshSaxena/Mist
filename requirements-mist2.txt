@@ -1,0 +1,11 @@
+numpy
+scipy
+opencv-python
+reedsolo
+cryptography
+scikit-image
+scikit-learn   # bench only (bundled sample photos)
+pytest
+# optional, only for the AI cloak:
+# torch
+# diffusers
