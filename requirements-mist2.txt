@@ -6,6 +6,10 @@ cryptography
 scikit-image
 scikit-learn   # bench only (bundled sample photos)
 pytest
-# optional, only for the AI cloak:
+# optional: AI cloak + scripts/eval_ai_protection.py
 # torch
 # diffusers
+# transformers
+# accelerate
+# lpips
+# pillow

@@ -128,3 +128,30 @@ def test_cloak_mechanics():
     assert r.linf <= 4.5                      # budget respected (rounding slack)
     assert r.loss_end < r.loss_start          # optimisation actually moves the latent
     assert r.image.shape == im.shape and r.image.dtype == np.uint8
+
+
+def test_eval_summary_and_verdict_logic():
+    """Synthetic rows: cloak clearly disrupts, watermark survives -> PASS; vacuous baseline -> INCONCLUSIVE."""
+    from scripts import eval_ai_protection as E
+    rows = []
+    for i in range(5):
+        for pur in ("none", "jpeg75"):
+            for s in (0.3, 0.5):
+                rows.append(dict(image=f"i{i}", condition="original", purify=pur, strength=s,
+                                 inv_psnr=99, inv_ssim=1.0, ssim_to_orig=0.9 - s / 2, lpips_to_orig=0.2))
+                for c, wm in (("wm_only", 1), ("cloak_eps4", 1)):
+                    cl = c.startswith("cloak")
+                    rows.append(dict(image=f"i{i}", condition=c, purify=pur, strength=s,
+                                     inv_psnr=40, inv_ssim=0.98,
+                                     ssim_to_orig=(0.9 - s / 2) - (0.25 if cl else 0.0),
+                                     lpips_to_orig=0.2 + (0.25 if cl else 0.0),
+                                     wm_verified=wm, found=wm, linked=wm, wm_score=50, found_route="watermark", fp_hamming=3))
+    S = E.summarise(rows, [0.3, 0.5], ["cloak_eps4"])
+    v = S["verdict"]["cloak_eps4"]
+    assert all(x["pass"] for x in v.values()), v
+    for r in rows:                      # kill the baseline watermark under JPEG-75
+        if r["condition"] == "wm_only" and r["purify"] == "jpeg75":
+            r["wm_verified"] = 0
+    v = E.summarise(rows, [0.3, 0.5], ["cloak_eps4"])["verdict"]["cloak_eps4"]
+    assert not v["cloak_does_not_hurt_watermark"]["pass"]
+    assert "INCONCLUSIVE" in v["cloak_does_not_hurt_watermark"]["detail"]

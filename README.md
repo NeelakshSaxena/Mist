@@ -2,6 +2,7 @@
 
 > **Mist v2 (`src/mist2/`, see [docs/MIST2.md](docs/MIST2.md))** supersedes the v1 engine below:
 > robust short-payload watermark, AI-cloak, signed hash-chained registry and a finder for copies.
+> **Next:** run `scripts/eval_ai_protection.py` on a GPU and follow *How to proceed* in the docs.
 > The v1 sections are kept for history.
 
 
