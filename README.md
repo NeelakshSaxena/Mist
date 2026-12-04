@@ -5,6 +5,9 @@
 > **Status (4 Dec 2026):** first real SD 1.5 test done (see *Measured results* in the docs): the cloak
 > disrupts img2img on clean files but JPEG/blur/resize remove most of the effect. Run it yourself on a
 > Modal GPU with `modal run scripts/modal_eval.py`.
+> **Direction:** tracing comes first (robust watermark + fingerprint index + signed registry); the
+> anti-AI cloak is an optional, best-effort layer that is off by default. Upcoming: **AI lineage**, so
+> an image generated from your photo can be traced back to that photo. See *Direction* in the docs.
 > The v1 sections are kept for history.
 
 

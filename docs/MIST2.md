@@ -234,6 +234,58 @@ as protection.
 
 ---
 
+# Direction after the first results (4 Dec 2026)
+
+The measured results above change the priority. Adversarial cloaks are an arms race the defender
+usually loses: purification (re-saving, noise, upscaling) defeats published cloaks such as Glaze and
+PhotoGuard, and our own runs agree (one JPEG-75 save halves the effect). The cloak also hurt tracing:
+cloaked images were linked back to the registry after an AI edit far less often than watermark-only ones.
+So Mist is re-centred on what can be proven.
+
+1. **Core — tracing.** A robust watermark plus a fingerprint index and a signed registry, so a copy can
+   be traced back to its registered original even after edits, re-shares and AI touch-ups. This is
+   where new work goes (Steps 3 and 4 below).
+2. **Optional — the anti-AI cloak.** Kept as a best-effort layer, off by default so it never costs
+   tracing. In code it is already opt-in: `pipeline.protect()` only cloaks when a VAE is passed.
+   Planned: make that explicit in the API and docs ("cloak=False" by default), and stop calling it
+   protection unless the purification criterion passes on 30+ images.
+
+## Upcoming idea — AI lineage (trace an AI image back to its source photo)
+
+**The idea.** You give a model such as Nano Banana a photo of yours and it generates a new image from
+it. At generation time, the *source photo's* registry ID (or a hash of it) is embedded as a watermark
+in the generated image, and the pair (source → generated) is stored in the registry. Later, from the
+AI-generated image alone, you can go back to the original photo it was made from.
+
+**How it would work.**
+
+* *Stamp:* the generated image carries a short payload — the source's 40-bit registry ID plus a MAC,
+  the same format `watermark.py` already uses — so a verifier can read "made from image #X".
+* *Record:* the registry stores a signed lineage entry: source ID, SHA-256 and fingerprint of the
+  generated file, model name, time. Chained like every other record, so it is tamper-evident.
+* *Look up:* `finder` checks an image, reads the lineage stamp if present and returns the source
+  record; walking the chain gives multi-step history (photo → edit → edit).
+
+**What it honestly needs.**
+
+* *Someone has to stamp at generation time.* Either (a) the model provider cooperates and embeds the
+  ID (as Google does with SynthID, but with your payload), (b) a wrapper or proxy around the
+  generation API that you control stamps every output before returning it — workable for your own
+  app or for platforms that adopt it, useless against someone calling the model directly, or
+  (c) a provenance manifest: C2PA already has "ingredient" records that name source assets, so Mist
+  can write a C2PA manifest with the source as an ingredient alongside the watermark.
+* *Stamps can be lost.* Metadata is stripped by most re-shares, and pixel watermarks do not survive
+  heavy regeneration (we measured 0% at img2img strength 0.5). So lineage needs a **fallback without
+  any stamp**: match the generated image against the fingerprint index of registered originals
+  (a learned descriptor such as SSCD or DINOv2, see Step 4) and report "likely derived from #X" with a
+  similarity score — evidence, not proof.
+* *Privacy.* The stamp should carry an opaque registry ID, never the photo or personal data; whoever
+  queries the registry sees only what the owner chose to publish.
+
+**First milestone.** A wrapper script that calls an image-generation API with a registered photo,
+stamps the output with the source ID, writes the lineage record, and a test showing the finder recovers
+the source both from the stamp and, after JPEG + resize, from the fingerprint fallback.
+
 # How to proceed
 
 Ordered by what unblocks the most. Each step has an exit criterion so you know when to move on.
@@ -244,7 +296,7 @@ Smoke test, then the full run on 30+ real images. Commit `runs/<name>/report.md`
 (not the full CSV) to the repo, or send them to me.
 *Exit:* a PASS/FAIL table from real weights.
 
-**Step 2 — Tune the cloak against that table (≈ 1 week).**
+**Step 2 — Tune the cloak against that table (≈ 1 week).** *Deprioritised (see Direction): the cloak is optional; do this after Steps 3–4.*
 *Differentiable JPEG/blur/resize in the PGD loop: done (`cloak(..., robust=True)`, default), no measurable
 gain on 8 images — see Measured results.* Follow the decision table above: budget (L∞ → LPIPS-bounded), differentiable JPEG in the PGD loop,
 ensemble of encoders (SD 1.5 + SDXL VAE), then a UNet-level loss (PhotoGuard "complex", Mist textural
@@ -265,6 +317,8 @@ candidate source (reverse-image-search provider you are licensed for, or Common 
 daily Merkle-root anchoring with OpenTimestamps and store the proofs; (d) measure precision/recall
 on a few thousand distractor images.
 *Exit:* ≥ 90% recall at < 1 false link per 100k candidates, with the numbers in this doc.
+
+**Step 4b — AI lineage (after Step 4).** See *Upcoming idea — AI lineage* above.
 
 **Step 5 — Product shell (when 1–4 hold).**
 Key management (HSM/KMS instead of key files), a small HTTP API (`protect`, `verify`, `find`),
