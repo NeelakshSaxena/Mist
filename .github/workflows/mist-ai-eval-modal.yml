@@ -1,0 +1,61 @@
+name: Mist AI-protection eval (Modal GPU)
+
+# Runs scripts/eval_ai_protection.py on a Modal L4 via scripts/modal_eval.py.
+# Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
+on:
+  workflow_dispatch:
+    inputs:
+      n_images:
+        description: "Number of photos"
+        default: "8"
+      strengths:
+        description: "img2img strengths (space separated)"
+        default: "0.5"
+      purify:
+        description: "Purifications (space separated)"
+        default: "none jpeg75 resize0.5 blur1.0"
+  push:
+    branches: [ci/modal-eval]
+    paths: [scripts/modal_eval.py, .github/workflows/mist-ai-eval-modal.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mist-ai-eval-modal
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      N_IMAGES: ${{ inputs.n_images || '8' }}
+      STRENGTHS: ${{ inputs.strengths || '0.5' }}
+      PURIFY: ${{ inputs.purify || 'none jpeg75 resize0.5 blur1.0' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Modal secrets
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET first."
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q modal
+      - name: Run eval on Modal
+        run: modal run scripts/modal_eval.py --n-images "$N_IMAGES" --strengths "$STRENGTHS" --purify "$PURIFY"
+      - name: Job summary
+        if: always()
+        run: cat modal_out/report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mist-ai-eval-report
+          path: modal_out/
+          if-no-files-found: ignore
+          retention-days: 14
