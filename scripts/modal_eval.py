@@ -26,7 +26,7 @@ image = (
         "torch>=2.6", "torchvision",
         "diffusers>=0.30", "transformers>=4.44", "accelerate", "lpips",
         "numpy<2.1", "scipy", "opencv-python-headless", "reedsolo", "cryptography",
-        "scikit-image", "scikit-learn", "pillow", "pyarrow", "huggingface_hub",
+        "scikit-image", "scikit-learn", "pillow", "pyarrow", "huggingface_hub", "pytest",
     )
     # fail at build time (no GPU billed) if diffusers can't see torch
     .run_commands(
@@ -86,6 +86,8 @@ def run_eval(n_images: int, strengths: str, purify: str, cloak_steps: int) -> di
     os.environ["HF_HOME"] = "/cache/hf"
     os.environ["TORCH_HOME"] = "/cache/torch"
     subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv"], check=False)
+    # cheap CPU-side checks of the cloak's differentiable purifications before spending GPU time
+    subprocess.run(["python", "-m", "pytest", "-q", "tests/test_cloak_eot.py"], cwd="/root/Mist", check=True)
     _fetch_images("/tmp/imgs", n_images)
     out = "/tmp/runs/eval"
     cmd = ["python", "-m", "scripts.eval_ai_protection", "--images", "/tmp/imgs", "--max", str(n_images),

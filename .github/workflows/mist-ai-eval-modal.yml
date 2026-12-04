@@ -15,8 +15,9 @@ on:
         description: "Purifications (space separated)"
         default: "none jpeg75 resize0.5 blur1.0"
   push:
-    branches: [ci/modal-eval]
-    paths: [scripts/modal_eval.py, .github/workflows/mist-ai-eval-modal.yml]
+    branches: [ci/modal-eval, cloak-purification-fix]
+    paths: [scripts/modal_eval.py, scripts/eval_ai_protection.py, src/mist2/cloak.py,
+            tests/test_cloak_eot.py, .github/workflows/mist-ai-eval-modal.yml]
 
 permissions:
   contents: read
