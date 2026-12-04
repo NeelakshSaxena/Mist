@@ -28,7 +28,10 @@ the clean cloaked image *plus* one randomly purified copy of it:
 * area down-scale to 0.4-0.85x and bilinear back up,
 * light Gaussian noise.
 
-Pass `robust=False` for the old single-augmentation behaviour (EOT-lite).
+Measured on the same 8 photos it changed JPEG-75 retention only 48->53% (eps 4)
+and 47->46% (eps 6), within noise, for ~45% more GPU time: see docs/MIST2.md,
+*Measured results*. Pass `robust=False` for the old single-augmentation
+behaviour (EOT-lite).
 
 HONEST LIMITS
 -------------
@@ -222,8 +225,9 @@ def cloak(img_bgr: np.ndarray, vae, eps: float = DEFAULT_EPS, steps: int = 60,
     """Return a cloaked copy of `img_bgr` (uint8 BGR, same size).
 
     robust=True (default): each step minimises the latent loss of the cloaked
-    image and of one randomly purified copy (JPEG / blur / resize / noise), so
-    the effect survives re-saving. robust=False: old EOT-lite augmentation."""
+    image and of one randomly purified copy (JPEG / blur / resize / noise), aiming
+    for an effect that survives re-saving (measured gain so far: within noise).
+    robust=False: old EOT-lite augmentation."""
     import torch
     device = next(vae.parameters()).device
     H, W = img_bgr.shape[:2]

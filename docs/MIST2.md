@@ -1,7 +1,7 @@
 # Mist v2 — protect → watermark → register → find
 
 `src/mist2/` replaces the v1 watermark engine (kept untouched for reference).
-Run `python -m pytest tests/test_mist2.py` and `python -m scripts.bench_v2`.
+Run `python -m pytest tests/test_mist2.py tests/test_cloak_eot.py` and `python -m scripts.bench_v2`.
 
 ## What v1 got wrong, and the fix
 
@@ -141,6 +141,22 @@ python -m scripts.eval_ai_protection --images my_photos --max 20 --size 1024 \
     --model stabilityai/stable-diffusion-xl-base-1.0 --vae stabilityai/sdxl-vae --out runs/sdxl
 ```
 
+### On a Modal GPU (no local GPU needed)
+
+`scripts/modal_eval.py` runs the same evaluation on a Modal L4 (the cheapest GPU that fits) with
+public Unsplash Lite photos, and returns only `report.md`, `summary.json` and `results.csv`.
+
+```bash
+pip install modal && modal token new        # once
+modal run scripts/modal_eval.py             # 8 photos, strength 0.5, all purifications
+modal run scripts/modal_eval.py --n-images 30 --strengths "0.3 0.5 0.7"
+```
+
+From GitHub: add repository secrets `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` (Settings → Secrets and
+variables → **Actions**), then run the *Mist AI-protection eval (Modal GPU)* workflow from the Actions
+tab. The report appears in the run summary and as the `mist-ai-eval-report` artifact. 8 photos take
+about 15–20 min on an L4 (≈ $0.20–0.30 of Modal credit).
+
 Outputs in `--out`: `report.md` (verdict table + every cell), `results.csv` (per image/run),
 `summary.json`, `grids/*.png` (input | AI output for every condition — **look at these**).
 
@@ -148,7 +164,7 @@ Cloak on SD 1.5 targets the SD 1.5 VAE encoder, so a pass there is a *white-box 
 Passing on SDXL (a different encoder, never optimised against) is the first real transfer test.
 Wording of results: say "reduced SD-1.5 img2img fidelity by X under JPEG-75", not "protects images".
 
-## What I expect — predictions to be checked, not results
+## What I expected — predictions (now checked: see *Measured results* below)
 
 These come from the published literature plus the behaviour measured in development. If the
 run disagrees, trust the run.
@@ -163,6 +179,47 @@ run disagrees, trust the run.
 | Watermark after img2img @ 0.5–0.7 | mostly destroyed (provable for pixel-level marks: Zhao et al., NeurIPS 2024) | high |
 | Linked after img2img @ 0.5 | most outputs still link via fingerprint + alignment, but are "linked", not "proven" | medium |
 | Cloak noise hurting the watermark | small, absorbed by the strength self-calibration in `protect()` | medium |
+
+## Measured results — SD 1.5 img2img, 4 Dec 2026
+
+First real-weights runs: `stable-diffusion-v1-5` img2img at strength 0.5, VAE `sd-vae-ft-mse`,
+8 Unsplash Lite photos, Modal L4 (`scripts/modal_eval.py`). Full reports:
+[baseline](results/2026-12-04-sd15-baseline.md), [after the EOT fix](results/2026-12-04-sd15-eot.md).
+8 images is a smoke test: differences of a few points are within noise.
+
+| Criterion (threshold) | ε=4 baseline | ε=4 + EOT | ε=6 baseline | ε=6 + EOT |
+|---|---|---|---|---|
+| invisibility (≥ 36 dB, SSIM ≥ 0.96) | **FAIL** 38.3 dB / 0.949 | **FAIL** 38.2 / 0.947 | **FAIL** 36.2 / 0.922 | **FAIL** 36.1 / 0.920 |
+| disruption, no purification (SSIM drop ≥ 0.10) | PASS 0.158 | PASS 0.156 | PASS 0.184 | PASS 0.194 |
+| kept after JPEG-75 (≥ 50%) | **FAIL** 48% | PASS 53% | **FAIL** 47% | **FAIL** 46% |
+| disruption left after blur σ=1 / resize 0.5 | 0.033 / 0.041 | 0.031 / 0.039 | 0.045 / 0.052 | 0.049 / 0.058 |
+| watermark verified after img2img @ 0.5 | 0% | 0% | 0% | 0% |
+| linked to registry after img2img @ 0.5 (`wm_only`: 62.5%) | 0% | 0% | 0% | 0% |
+
+What this says, plainly:
+
+* **The cloak does disrupt SD 1.5 on pristine files** (SSIM drop 0.16–0.19, LPIPS rise 0.19–0.24).
+* **Purification removes most of it.** One JPEG-75 save keeps about half; a σ=1 blur or a 0.5× resize
+  keeps only 20–30%. This was the predicted first failure.
+* **The EOT fix (differentiable JPEG/blur/resize in the PGD loop) did not change that.** JPEG-75 retention
+  moved 48→53% at ε=4 and 47→46% at ε=6; blur and resize are unchanged. ε=4 now crosses the 50% line,
+  but by an amount 8 images cannot distinguish from noise. It also costs ~45% more GPU time per image.
+  Conclusion: at an L∞ budget of 4–6/255 against the SD 1.5 encoder alone, robustness is limited by the
+  budget and the attack objective, not by a missing augmentation.
+* **Invisibility fails on SSIM** even at ε=4 (PSNR is fine). Watermark + cloak together cost too much
+  structure in flat regions.
+* **The cloak breaks "find it anywhere".** Watermark-only images are linked after an AI edit 62.5% of the
+  time; cloaked images 0%. The cloak pushes the AI output away from the registered fingerprint, which is
+  the point of the cloak and the opposite of what the finder needs. Register the fingerprint of what the
+  AI is likely to produce, or keep cloaking optional per image.
+* **The pixel watermark does not survive img2img @ 0.5** (0%, as predicted). Strength 0.3, the actual
+  threshold point, was not measured in these runs.
+
+What to try next (in order): measure strength 0.3 and 30+ images before tuning further; move the
+cloak objective from the encoder to the UNet (PhotoGuard "diffusion attack" / Mist textural + SDS loss)
+or an ensemble of VAEs; switch the budget from L∞ to LPIPS-bounded to fix invisibility; and decide
+the cloak-vs-finder conflict above. Until purification passes on 30+ images, do not describe the cloak
+as protection.
 
 ## How to read the result and decide
 
@@ -181,13 +238,15 @@ run disagrees, trust the run.
 
 Ordered by what unblocks the most. Each step has an exit criterion so you know when to move on.
 
-**Step 1 — Run the evaluation (you, ~1 day).**
+**Step 1 — Run the evaluation (you, ~1 day).** *Smoke test done 4 Dec 2026 (see Measured results);
+the 30+ image run at strengths 0.3/0.5/0.7 is still open.*
 Smoke test, then the full run on 30+ real images. Commit `runs/<name>/report.md` and a few grids
 (not the full CSV) to the repo, or send them to me.
 *Exit:* a PASS/FAIL table from real weights.
 
 **Step 2 — Tune the cloak against that table (≈ 1 week).**
-Follow the decision table above: budget (L∞ → LPIPS-bounded), differentiable JPEG in the PGD loop,
+*Differentiable JPEG/blur/resize in the PGD loop: done (`cloak(..., robust=True)`, default), no measurable
+gain on 8 images — see Measured results.* Follow the decision table above: budget (L∞ → LPIPS-bounded), differentiable JPEG in the PGD loop,
 ensemble of encoders (SD 1.5 + SDXL VAE), then a UNet-level loss (PhotoGuard "complex", Mist textural
 + SDS) if the encoder-only attack is not enough. Add a LoRA/DreamBooth test: fine-tune on 15–20
 cloaked images and compare generations with a fine-tune on clean ones — the real "training protection" test.
