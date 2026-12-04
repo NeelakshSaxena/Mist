@@ -23,10 +23,15 @@ image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("libglib2.0-0", "libgl1")
     .pip_install(
-        "torch==2.5.1", "torchvision==0.20.1",
+        "torch>=2.6", "torchvision",
         "diffusers>=0.30", "transformers>=4.44", "accelerate", "lpips",
         "numpy<2.1", "scipy", "opencv-python-headless", "reedsolo", "cryptography",
         "scikit-image", "scikit-learn", "pillow", "pyarrow", "huggingface_hub",
+    )
+    # fail at build time (no GPU billed) if diffusers can't see torch
+    .run_commands(
+        "python -c 'import diffusers.utils as u; assert u.is_torch_available(); "
+        "from diffusers import AutoencoderKL, StableDiffusionImg2ImgPipeline; print(\"deps ok\")'"
     )
     .add_local_dir(REPO, "/root/Mist", ignore=[".git", ".github", "runs", "modal_out",
                                               "dataset/raw", "outputs", "**/__pycache__"])
