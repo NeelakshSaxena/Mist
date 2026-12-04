@@ -2,7 +2,9 @@
 
 > **Mist v2 (`src/mist2/`, see [docs/MIST2.md](docs/MIST2.md))** supersedes the v1 engine below:
 > robust short-payload watermark, AI-cloak, signed hash-chained registry and a finder for copies.
-> **Next:** run `scripts/eval_ai_protection.py` on a GPU and follow *How to proceed* in the docs.
+> **Status (4 Dec 2026):** first real SD 1.5 test done (see *Measured results* in the docs): the cloak
+> disrupts img2img on clean files but JPEG/blur/resize remove most of the effect. Run it yourself on a
+> Modal GPU with `modal run scripts/modal_eval.py`.
 > The v1 sections are kept for history.
 
 
