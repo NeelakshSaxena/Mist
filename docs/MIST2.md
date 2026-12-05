@@ -1,5 +1,7 @@
 # Mist v2 — protect → watermark → register → find
 
+> Detailed design and results for the current engine. For an overview, examples and quickstart, start with the [README](../README.md).
+
 `src/mist2/` replaces the v1 watermark engine (kept untouched for reference).
 Run `python -m pytest tests/test_mist2.py tests/test_cloak_eot.py` and `python -m scripts.bench_v2`.
 
