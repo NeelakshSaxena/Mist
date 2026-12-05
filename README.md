@@ -1,172 +1,380 @@
-# 🌫 Mist: Robust Frequency-Domain Watermarking
+# Mist
 
-> **Mist v2 (`src/mist2/`, see [docs/MIST2.md](docs/MIST2.md))** supersedes the v1 engine below:
-> robust short-payload watermark, AI-cloak, signed hash-chained registry and a finder for copies.
-> **Status (4 Dec 2026):** first real SD 1.5 test done (see *Measured results* in the docs): the cloak
-> disrupts img2img on clean files but JPEG/blur/resize remove most of the effect. Run it yourself on a
-> Modal GPU with `modal run scripts/modal_eval.py`.
-> **Direction:** tracing comes first (robust watermark + fingerprint index + signed registry); the
-> anti-AI cloak is an optional, best-effort layer that is off by default. Upcoming: **AI lineage**, so
-> an image generated from your photo can be traced back to that photo. See *Direction* in the docs.
-> The v1 sections are kept for history.
+**Invisible ownership marks for photos, and a way to find and prove copies later.**
 
+Mist hides a short, keyed ID inside an image, records the image in a signed, tamper-evident
+registry, and checks suspect copies against that registry. A copy that has been re-compressed,
+resized, screenshotted, mirrored, cropped or rotated can still be traced back to the original
+and, in most of those cases, *proven* to be yours with a quantified false-accept rate.
 
-Mist is a professional-grade image watermarking system designed for forensic traceability and copyright protection. Unlike simple metadata, Mist embeds watermarks directly into the image's frequency components, making them resilient to common edits — including **AI diffusion regeneration**.
+An optional anti-AI "cloak" is included as a research feature. It is off by default, because
+our own tests show it is easy to strip (see [Results](#results)).
 
-## 🎯 Project Overview
+> **Status: research prototype (December 2026).** The watermark, registry and finder work and
+> are tested on CPU. Real AI edits (Stable Diffusion img2img at strength 0.5) erase the
+> watermark, and the cloak does not survive one JPEG re-save well. Every number below comes from
+> a run in this repository; the limits are listed in [What works today](#what-works-today).
 
-Mist uses **Blind Extraction**: the detector does not need the original image to recover the payload. It achieves this using coefficient difference-modulation in the Discrete Cosine Transform (DCT) domain, protected by Ed25519 signatures and Reed-Solomon error correction.
+![Original, protected and amplified difference for three photos](docs/assets/examples/how_it_looks.jpg)
 
-### Key Features
-- **Deterministic Transform**: DCT-domain mid-frequency embedding.
-- **Error Correction**: Reed-Solomon ECC — survives up to 30 byte-level errors.
-- **Cryptographic Security**: Ed25519-signed payloads; tamper detection is built in.
-- **Diffusion Resistance** *(Phase 3)*: Multi-scale coherence scoring + sinusoidal harmonic injection survive AI img2img regeneration.
+*Left: original. Middle: protected with Mist (watermark + registry, no cloak). Right: the
+change Mist made, amplified 30×. PSNR 41–44 dB, SSIM 0.98. Freely licensed sample photos,
+see [Credits](#licence-and-credits).*
 
 ---
 
-## 🏗 System Architecture
+## Contents
 
-```mermaid
-graph TD
-    A[Original Image] --> B[YCbCr Conversion]
-    B --> C[DCT Block Processing]
-
-    subgraph Phase2["Phase 2 — Payload Embedding"]
-        D[user_id · image_id · timestamp] --> E[build_embed_payload]
-        E --> F[Ed25519 Sign]
-        F --> G[RS ECC Encode  →  1184 bits]
-        G --> H[PRNG Block Mapping]
-        H --> I["Δ-modulation  C1−C2 ≥ Δ"]
-    end
-
-    subgraph Phase3["Phase 3 — Diffusion Resistant"]
-        I --> J[8×8 DCT  payload embed]
-        J --> K[Sinusoidal Harmonic  HARMONIC_ALPHA=1.2]
-        K --> L[Multi-Scale Score  8/16/32×32]
-    end
-
-    C --> Phase2
-    L --> M[Watermarked Image]
-
-    M --> N{Attack}
-    N -->|JPEG / Resize / Crop| O[Attacked Image]
-    N -->|Diffusion img2img| O
-
-    subgraph Detection["Detection"]
-        O --> P[extract_bits_p3  8×8 DCT]
-        P --> Q[RS ECC Decode]
-        Q --> R[parse_embed_payload]
-        R --> S[Ed25519 Verify]
-        S --> T[Recovered Payload]
-    end
-```
+- [What Mist does](#what-mist-does)
+- [How it works](#how-it-works)
+- [Quickstart](#quickstart)
+- [Examples](#examples)
+- [Results](#results)
+- [What works today](#what-works-today)
+- [Timeline](#timeline)
+- [Roadmap](#roadmap)
+- [Repository layout](#repository-layout)
+- [Licence and credits](#licence-and-credits)
 
 ---
 
-## 🔐 Phase 2 — Secure Payload Encoding
+## What Mist does
 
-```mermaid
-graph LR
-    P["user_id · image_id · timestamp · model_version"] --> S["Ed25519 Sign  →  64-byte sig"]
-    S --> RS["RS ECC  →  1184 bits  60 parity bytes"]
-    RS --> MAP["HMAC-SHA256 PRNG  →  block pair selection"]
-    MAP --> EMB["Δ-modulation  C1−C2 ≥ Δ  or  C2−C1 ≥ Δ"]
-```
-
-| Field | Bits | Description |
+| Step | What happens | Command |
 |---|---|---|
-| user_id | 64 | Account / user identifier |
-| image_id | 64 | Unique image key |
-| timestamp | 32 | Unix epoch (seconds) |
-| model_version | 8 | Mist schema version |
-| signature | 512 | Ed25519 over above fields |
-| RS parity | 480 | 60 ECC parity bytes |
-| **Total** | **1184** | Embedded in DCT domain |
+| **Protect** | Embeds a 40-bit image ID (plus a keyed tag) into the photo's luminance, then tests the result against JPEG, resize, blur and noise, raising strength only as far as needed. | `protect` |
+| **Register** | Stores a signed record of the published file: SHA-256, perceptual fingerprints, a small reference copy, owner key and time, chained to the previous record. | (part of `protect`) |
+| **Find** | Checks candidate images (a folder or a list of URLs) against the registry. | `find` |
+| **Prove** | Reads the ID back with the secret key. A match means the keyed tag verified: about 3 × 10⁻⁷ chance of a false accept for a direct read, at most 2.4 × 10⁻⁶ across all the variants the finder tries. | `verify` |
+| **Audit** | Re-checks the whole hash chain and prints a Merkle root you can timestamp publicly. | `audit` |
+
+Mist is aimed at photographers and artists who want to show, later, that a copy circulating
+online came from a file they registered first.
 
 ---
 
-## 🌊 Phase 3 — Diffusion Model Resistance
+## How it works
 
-Diffusion models (img2img) **reconstruct** images from a learned prior rather than preserving pixels. Standard DCT watermarks get wiped. Phase 3 survives by:
+```mermaid
+flowchart LR
+    A[Your photo] --> C{Cloak?<br/>optional, off by default}
+    C -- no --> W[Watermark<br/>40-bit ID + 24-bit MAC<br/>+ Reed-Solomon parity]
+    C -- yes --> K[Anti-AI cloak<br/>PGD against the SD VAE] --> W
+    W --> T[Self-test<br/>JPEG 75/50, resize, blur, noise<br/>raise strength until all pass]
+    T --> P[Published file]
+    P --> R[(Registry<br/>Ed25519-signed, hash-chained<br/>fingerprints + reference copy)]
 
-### Techniques
-
-| Technique | How it helps |
-|---|---|
-| **8×8 difference-modulation** | Proven coefficient sign relationship survives uint8 round-trips |
-| **Multi-scale coherence scoring** | Detection at 8×8, 16×16, 32×32 — coarser scales encode global structure preserved by diffusion |
-| **Sinusoidal harmonic injection** | Key-derived `sin(2π(fₓx + f_y·y))` produces an FFT peak; diffusion often reproduces it as a "lighting gradient" |
-| **Perceptual edge-guided delta** | Laplacian energy boosts embedding in textured blocks (high tolerance + faithfully reconstructed by diffusion) |
-
-### Validation results
-
+    S[Suspect image] --> F{Finder}
+    F -- route 1 --> D[Read the watermark directly]
+    F -- route 2 --> G[Fingerprint lookup<br/>then SIFT alignment<br/>then read the watermark]
+    R -.-> G
+    D --> V[Proven / similar only / not found]
+    G --> V
 ```
-[1] Round-trip clean image              ✅  detected, verified, ECC ok
-[2] Diffusion sim, strength=0.3         ✅  detected + verified
-[3] Diffusion sim, strength=0.5         ✅  detected
-[5] JPEG Q50 + diffusion 0.4 combo      ✅  detected
-[6] FPR — plain image                   ✅  not verified
-[7] P3 raw_score vs P2 (str=0.5)        ✅  0.566 vs 0.019  (~30× improvement)
-[8] PSNR                                ✅  39.81 dB  (≥ 38 dB target)
-[9] Coarser scale score ≥ finer         ✅  32×32 > 16×16 > 8×8
-```
+
+**Watermark** ([`src/mist2/watermark.py`](src/mist2/watermark.py)). The payload is only 96 coded
+bits: a 40-bit image ID, a 24-bit keyed MAC and 4 Reed-Solomon parity bytes. Each bit is spread
+over hundreds of mid- and low-frequency DCT coefficients with a key-derived ±1 chip sequence
+(spread spectrum), and embedded more strongly in textured blocks than in flat ones. The pattern
+is defined on a 512 × 512 canonical frame, so a resized copy is simply resized back before
+reading. A result counts only if the keyed MAC verifies; a chi-square p-value also reports
+whether *some* mark is present when the ID cannot be read.
+
+**Self-calibration** ([`src/mist2/pipeline.py`](src/mist2/pipeline.py)). `protect` embeds at
+strength 4, attacks its own output (JPEG 75 and 50, 0.6× resize, blur σ = 1, noise) and steps the
+strength up (4 → 8.5) until every attack still reads back, stopping at a 34 dB quality floor.
+
+**Registry** ([`src/mist2/registry.py`](src/mist2/registry.py)). A SQLite log where every record
+is signed with the owner's Ed25519 key and hashed together with the previous record. Changing
+any old entry breaks the chain. `audit` prints a Merkle root: submit it to OpenTimestamps or an
+RFC 3161 timestamp authority to prove *when* the log existed. No blockchain needed.
+
+**Fingerprint and finder** ([`fingerprint.py`](src/mist2/fingerprint.py),
+[`finder.py`](src/mist2/finder.py), [`align.py`](src/mist2/align.py)). Each registered image gets a
+256-bit perceptual hash plus 52 crop and rotation views. The finder first tries to read the
+watermark directly (also on mirrored and 90° variants). If that fails, it looks the image up by
+fingerprint, aligns it to the stored reference with SIFT + RANSAC, and reads the watermark
+again. That second route is what recovers cropped and rotated copies.
+
+**Cloak, optional** ([`src/mist2/cloak.py`](src/mist2/cloak.py)). A PhotoGuard-style encoder
+attack: projected gradient descent finds a perturbation (L∞ ≤ 4/255 by default, weaker in flat
+areas) that pulls Stable Diffusion's VAE latent towards an unrelated texture, optimised through
+differentiable JPEG, blur and resize. It only runs when you pass `--cloak` and needs PyTorch, the
+VAE weights and ideally a GPU.
 
 ---
 
-## 📂 Project Structure
+## Quickstart
 
-```
-src/
-  core/
-    mist.py             ← High-level API (watermark / verify / watermark_p3 / verify_p3)
-    wm_engine.py        ← Phase 1/2 DCT embedding & detection
-    wm_engine_p3.py     ← Phase 3 multi-scale + harmonic engine
-    ecc.py              ← Reed-Solomon ECC (RS-148,88)
-    crypto.py           ← Ed25519 key generation & signing
-    payload.py          ← Payload packing / unpacking
-  attacks/
-    light.py            ← JPEG, resize, crop, brightness
-    diffusion.py        ← Software diffusion attack simulator
-
-scripts/
-  validate_phase2.py    ← Phase 2 test suite
-  validate_phase3.py    ← Phase 3 test suite (9 tests)
-```
-
----
-
-## ⚡ Quick Start
-
-```python
-from src.core.mist   import watermark_p3, verify_p3
-from src.core.crypto import generate_keys
-import hashlib, cv2
-
-private_key, public_key = generate_keys()
-embed_key = hashlib.sha256(b"my-secret-key").digest()
-
-img = cv2.imread("photo.jpg")
-
-# Embed
-watermarked = watermark_p3(img, user_id=42, image_id=7,
-                           private_key=private_key, embed_key=embed_key)
-cv2.imwrite("watermarked.jpg", watermarked)
-
-# Verify
-result = verify_p3(watermarked, public_key, embed_key)
-print(result["verified"])   # True
-print(result["payload"])    # {"user_id": 42, "image_id": 7, ...}
-```
-
----
-
-## 🧪 Run Validation
+Python 3.10+.
 
 ```bash
-# Phase 2 (cryptographic + ECC)
-mist_env\Scripts\python scripts\validate_phase2.py
-
-# Phase 3 (diffusion resistance)
-mist_env\Scripts\python scripts\validate_phase3.py [optional_image.jpg]
+git clone https://github.com/NeelakshSaxena/Mist.git && cd Mist
+pip install -r requirements-mist2.txt
 ```
+
+Command line:
+
+```bash
+python -m src.mist2.cli init    --dir mistdata                    # creates embed.key + owner.key (back them up)
+python -m src.mist2.cli protect photo.jpg photo_mist.png --dir mistdata
+python -m src.mist2.cli verify  repost.jpg --dir mistdata         # is this ours?
+python -m src.mist2.cli find    ./downloaded_candidates --dir mistdata
+python -m src.mist2.cli audit   --dir mistdata                    # chain check + Merkle root
+```
+
+`protect` prints what it did:
+
+```json
+{
+  "image_id": 418983989712,
+  "strength": 4.0,
+  "psnr_vs_original": 41.64,
+  "cloak": null,
+  "self_test": {"jpeg75": true, "jpeg50": true, "resize0.6": true, "blur1.0": true, "noise6": true},
+  "warnings": ["no VAE supplied: image is watermarked but NOT cloaked against AI"]
+}
+```
+
+From Python:
+
+```python
+import os, cv2
+from src.mist2 import pipeline, registry as R
+
+embed_key = os.urandom(32)                 # keep secret: needed to read the mark
+owner, owner_pub = R.generate_owner_keys() # keep secret: signs your registry records
+reg = R.Registry("registry.db")
+
+res = pipeline.protect(cv2.imread("photo.jpg"), embed_key, owner, reg)
+open("photo_mist.png", "wb").write(res.published_bytes)   # publish exactly these bytes
+
+print(pipeline.verify(cv2.imread("repost.jpg"), embed_key, reg))
+# {'found': True, 'route': 'watermark', 'watermark_verified': True, 'image_id': ..., 'signature_valid': True, ...}
+```
+
+To use the cloak: `pip install torch diffusers` and add `--cloak`
+(GPU recommended; the first run downloads the `stabilityai/sd-vae-ft-mse` VAE).
+
+Run the tests with `python -m pytest tests/test_mist2.py tests/test_cloak_eot.py` and the
+watermark benchmark with `python -m scripts.bench_v2`.
+
+---
+
+## Examples
+
+### What survives
+
+One protected photo, ten edits, and an unrelated photo as a control. Every edit was traced back
+to the right registry record and proven by the watermark; the control matched nothing.
+
+![A protected photo after ten common edits, each traced back to the registry](docs/assets/examples/survives_edits.jpg)
+
+*Green: the watermark verified and returned the correct ID. "via fingerprint + align" means the
+finder first aligned the copy to the registered reference. The combined crop + rotate + resize
+case passes on this photo, but only 1 of 18 benchmark images (see [Results](#results)), so treat
+it as a known gap.*
+
+### Up close
+
+A 1:1 crop of the original and the protected file. The full protected file is
+[`coffee_protected.png`](docs/assets/examples/coffee_protected.png); it carries a mark made with
+the public demo key in [`scripts/make_doc_examples.py`](scripts/make_doc_examples.py), so you can
+read it back yourself.
+
+![1:1 crop, original vs protected](docs/assets/examples/zoom_crop.png)
+
+### What AI editing does
+
+Stable Diffusion 1.5 img2img on a Modal L4, same prompt and seed for every input. Top row: what
+goes in. Middle and bottom rows: what the model returns at strength 0.3 and 0.5. SSIM is measured
+against the original photo, so lower means a less faithful AI copy.
+
+![SD 1.5 img2img on an unprotected, watermarked, cloaked and cloaked-then-JPEG photo](docs/assets/examples/ai_coffee.jpg)
+
+More: [cat](docs/assets/examples/ai_chelsea.jpg), [rocket](docs/assets/examples/ai_rocket.jpg),
+numbers in [`ai_examples.json`](docs/assets/examples/ai_examples.json). What the three photos show:
+
+- **The cloak visibly degrades the AI copy** of a pristine file: at strength 0.5 the SSIM falls
+  from 0.58 to 0.47 (coffee), 0.39 to 0.29 (cat) and 0.76 to 0.50 (rocket).
+- **One JPEG-75 save undoes most of it**: 0.58, 0.39 and 0.70, close to the uncloaked result.
+- **The watermark is lost in every AI output, even at strength 0.3.**
+- **The fingerprint still traced all of them** to the registry, but as "similar", not proven.
+
+Three photos is an illustration. The measured numbers are in [Results](#results).
+
+All figures are regenerated by `python -m scripts.make_doc_examples` (CPU, a few seconds) and
+`modal run scripts/modal_doc_examples.py` (GPU).
+
+---
+
+## Results
+
+### Watermark under ordinary edits
+
+48 real-photo crops at strength 4, mean PSNR 42.2 dB, **0 of 48 false positives** on unmarked
+images. TPR = the correct ID was read and verified.
+Run: `python -m scripts.bench_v2` ([details](docs/MIST2.md)).
+
+| Edit | TPR | Edit | TPR |
+|---|---|---|---|
+| none | 100% | resize 0.5× / 0.75× / 1.5× | 100% |
+| JPEG 90 / 75 / 50 | 100% | brightness +20%, contrast −20%, gamma | 100% |
+| JPEG 30 | 92% | screenshot simulation | 100% |
+| WebP 60 | 75% | social re-share simulation (70% + JPEG 70 + sharpen) | 96% |
+| blur σ 1.0 / 1.5 | 100% / 96% | noise σ 4 / 8 | 100% |
+| crop or rotate, direct read | 0% | handled by the finder (below) | |
+
+### Finder (registry + fingerprint + alignment)
+
+18 images per edit.
+
+| Edit | Found and proven |
+|---|---|
+| JPEG 50, screenshot, mirror, crop 20%, rotate 15° | 18 / 18 each |
+| social re-share | 18 / 18 |
+| crop 20% + rotate 5° + resize 0.6 | **1 / 18** (known gap) |
+
+### Against real AI editing (Stable Diffusion 1.5 img2img, strength 0.5)
+
+8 Unsplash photos on a Modal L4, 4 December 2026. Full reports:
+[baseline](docs/results/2026-12-04-sd15-baseline.md) and
+[after the purification-robust cloak](docs/results/2026-12-04-sd15-eot.md).
+Eight images is a smoke test; differences of a few points are noise.
+
+| Question | Result |
+|---|---|
+| Does the watermark survive img2img @ 0.5? | **No.** 0% verified, as expected for any pixel watermark. At strength 0.3 it was also lost on all 3 README photos; a 30-image run at 0.3 is still to do. |
+| Can the finder still link the AI output to the registry? | **Watermark only: 62.5%** linked (by fingerprint, not proven). **Cloaked: 0–25%.** |
+| Does the cloak disrupt SD on a pristine file? | Yes. SSIM drop 0.16 (ε = 4/255) to 0.19 (ε = 6/255) against the original. |
+| Does that survive one JPEG-75 re-save? | Barely. About half the effect remains (46–53%). A light blur or 0.5× resize leaves 20–30%. |
+| Is the cloak invisible? | Not by our bar. PSNR 38 dB is fine, but SSIM 0.95 misses the 0.96 target. |
+
+What this means: the cloak is a speed bump on clean files, not protection, and it actively hurts
+tracing because it pushes the AI output away from the registered fingerprint. That is why Mist
+now puts tracing first and leaves the cloak off unless you ask for it.
+
+---
+
+## What works today
+
+**Works and is tested**
+
+- Invisible watermark at 41–44 dB PSNR that survives JPEG down to quality 50 (92% at 30),
+  resizing, blur, noise, brightness and contrast changes, screenshots and social-media style
+  re-encoding.
+- Keyed verification with a stated false-accept bound and 0 false positives on the benchmark.
+- Signed, hash-chained registry with a Merkle root ready for public timestamping.
+- Finder that traces mirrored, cropped (20%) and rotated (15°) copies through fingerprint +
+  alignment.
+- CLI (`init`, `protect`, `verify`, `find`, `audit`) and a Python API.
+- A reproducible AI-protection evaluation on a rented GPU
+  ([`scripts/eval_ai_protection.py`](scripts/eval_ai_protection.py),
+  [`scripts/modal_eval.py`](scripts/modal_eval.py), GitHub Actions workflow).
+
+**Does not work yet**
+
+- Surviving real AI regeneration: the watermark is gone after SD img2img at strength 0.5, and on
+  the three README photos already at 0.3.
+  Published work shows any pixel-level watermark can be removed this way (Zhao et al., NeurIPS 2024).
+- The cloak as protection: one JPEG save halves it, and it breaks tracing.
+- Crop + rotate + resize combined, heavy perspective, and redrawn copies.
+- Small images (under about 300 px) need a higher strength and lose quality.
+- Finding copies on the open web: the finder checks candidates you give it; Mist has no crawler.
+- The fingerprint is a perceptual hash; a learned descriptor (SSCD or DINOv2) would be stronger.
+
+Reading the mark needs the secret embed key; the registry record is the public proof.
+
+---
+
+## Timeline
+
+| When | Milestone |
+|---|---|
+| Nov 2025 | Project starts as *Image Defender*, renamed **Mist**. |
+| Mar 2026 | **v1 engine**: DCT coefficient-difference watermark with Reed-Solomon ECC and an Ed25519-signed 1184-bit payload. Phase 1 benchmark: 40.3 dB PSNR, 99% detection after JPEG 30; false-positive rate fixed after it first measured 78%. |
+| Apr 2026 | Phase 4: Reed-Solomon shards with spatial synchronisation. |
+| Jun 2026 | Phase 5: geometric synchronisation (Fourier–Mellin + sync template) and a validation harness. ROC AUC reached 0.92, but rotation and scale recovery missed their targets at 5–80 s per image. |
+| 3 Dec 2026 | **Mist v2** ([PR #1](https://github.com/NeelakshSaxena/Mist/pull/1)): 96-bit spread-spectrum watermark, signed registry, fingerprint finder with alignment, optional cloak, and the AI-protection evaluation. |
+| 4 Dec 2026 | First real Stable Diffusion results on a Modal GPU; purification-robust cloak ([PR #2](https://github.com/NeelakshSaxena/Mist/pull/2)); roadmap re-centred on tracing, AI lineage proposed ([PR #3](https://github.com/NeelakshSaxena/Mist/pull/3)). |
+| 5 Dec 2026 | This README, example figures and the scripts that make them. |
+
+---
+
+## Roadmap
+
+Tracing comes first; the cloak stays optional. Details and exit criteria are in
+[docs/MIST2.md](docs/MIST2.md#how-to-proceed).
+
+1. **Measure where the watermark breaks under AI edits.** Run img2img at strengths 0.1–0.5 on 30+
+   images. Target: 90% verified at strength 0.3; the first three photos all failed at 0.3, so
+   expect this step to need the next part. If it falls short, layer a learned watermark
+   (for example TrustMark, MIT licence) under the same ID, MAC and registry.
+2. **Make "find it anywhere" real.** Replace the perceptual hash with SSCD or DINOv2 embeddings and
+   a FAISS index, feed the finder from a licensed reverse-image-search source or Common Crawl,
+   anchor the Merkle root daily with OpenTimestamps, and measure recall against thousands of
+   distractors. Target: 90% recall at under 1 false link per 100,000 candidates.
+3. **AI lineage (upcoming idea).** When a model generates a new image from your photo, stamp the
+   output with your photo's registry ID and store a signed source → output record, so an AI image
+   can be traced back to the photo it came from. This needs whoever runs the generation to stamp
+   it (the provider, or a wrapper around the API you control) and can be paired with a C2PA
+   "ingredient" manifest. Because stamps can be stripped, fingerprint matching stays as the
+   fallback ("likely derived from #X", evidence rather than proof). First milestone: a wrapper
+   that generates, stamps and records, plus a test that recovers the source after JPEG + resize.
+4. **Cloak, only if it earns it.** Explicit `cloak=False` default in the API, then a UNet-level or
+   multi-encoder objective with a perceptual (LPIPS) budget. It will not be called protection
+   until it keeps at least half its effect after purification on 30+ images, on SD 1.5 and SDXL.
+
+---
+
+## Repository layout
+
+```
+src/mist2/            current engine
+  watermark.py        spread-spectrum watermark, keyed MAC, Reed-Solomon
+  pipeline.py         protect() with self-calibration, verify()
+  registry.py         signed, hash-chained SQLite registry, Merkle root
+  fingerprint.py      256-bit perceptual hash + crop/rotation views
+  finder.py, align.py two-route copy finder, SIFT + RANSAC alignment
+  cloak.py            optional anti-AI perturbation (needs torch + diffusers)
+  cli.py              command line
+scripts/
+  bench_v2.py               watermark benchmark
+  eval_ai_protection.py     AI-protection evaluation (real SD or a dry run)
+  modal_eval.py             the same evaluation on a Modal GPU
+  make_doc_examples.py      README figures (CPU)
+  modal_doc_examples.py     README AI figure (Modal GPU)
+tests/                test_mist2.py, test_cloak_eot.py (+ v1 tests)
+docs/
+  MIST2.md            design, full results, decision table, next steps
+  results/            AI-protection reports
+  V1_ENGINE.md        the archived v1 README
+src/core/             v1 engine (archived, not developed)
+```
+
+More in [docs/README.md](docs/README.md).
+
+---
+
+## Licence and credits
+
+**Licence.** The repository has no licence file yet, so default copyright applies: the code is
+public to read but not licensed for reuse.
+
+**Example photos** (all from the scikit-image sample data, see
+[docs/assets/CREDITS.md](docs/assets/CREDITS.md)):
+
+- *Coffee cup*: Rachel Michetti, courtesy of Pikolo Espresso Bar, CC0.
+- *Chelsea the cat*: Stefan van der Walt, CC0.
+- *Falcon 9 launch with DSCOVR*: SpaceX, public domain.
+
+The SD 1.5 evaluation used Unsplash Lite photos under its research terms; those photos and their
+output grids are not redistributed here.
+
+**Prior work this builds on.** PhotoGuard (Salman et al., 2023), Mist / anti-style-mimicry
+perturbations (Liang et al., 2023), work showing such perturbations can be purified (Hönig et
+al., ICLR 2025; LightShed, USENIX Security 2025) and that pixel watermarks can be removed by
+regeneration (Zhao et al., NeurIPS 2024).
+
+**Name.** An unrelated anti-style-mimicry tool by psyker-team is also called Mist. This project is
+not affiliated with it.

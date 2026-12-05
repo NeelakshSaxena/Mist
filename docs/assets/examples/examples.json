@@ -1,0 +1,94 @@
+{
+  "how_it_looks": {
+    "coffee": {
+      "size": "600x400",
+      "strength": 4.0,
+      "psnr_db": 41.4,
+      "ssim": 0.98,
+      "self_test": {
+        "jpeg75": true,
+        "jpeg50": true,
+        "resize0.6": true,
+        "blur1.0": true,
+        "noise6": true
+      },
+      "sample_image_id": 283938441597
+    },
+    "chelsea": {
+      "size": "451x300",
+      "strength": 4.0,
+      "psnr_db": 41.6,
+      "ssim": 0.983,
+      "self_test": {
+        "jpeg75": true,
+        "jpeg50": true,
+        "resize0.6": true,
+        "blur1.0": true,
+        "noise6": true
+      }
+    },
+    "rocket": {
+      "size": "640x427",
+      "strength": 4.0,
+      "psnr_db": 43.5,
+      "ssim": 0.981,
+      "self_test": {
+        "jpeg75": true,
+        "jpeg50": true,
+        "resize0.6": true,
+        "blur1.0": true,
+        "noise6": true
+      }
+    }
+  },
+  "survives_edits": {
+    "JPEG quality 75": {
+      "result": "PROVEN via watermark",
+      "correct_id": true
+    },
+    "JPEG quality 50": {
+      "result": "PROVEN via watermark",
+      "correct_id": true
+    },
+    "resized to 50%": {
+      "result": "PROVEN via watermark",
+      "correct_id": true
+    },
+    "blur sigma 1.0": {
+      "result": "PROVEN via watermark",
+      "correct_id": true
+    },
+    "screenshot sim": {
+      "result": "PROVEN via watermark",
+      "correct_id": true
+    },
+    "social re-share sim": {
+      "result": "PROVEN via watermark",
+      "correct_id": true
+    },
+    "mirrored": {
+      "result": "PROVEN via watermark",
+      "correct_id": true
+    },
+    "crop 20%": {
+      "result": "PROVEN via fingerprint + align",
+      "correct_id": true
+    },
+    "rotate 10 deg": {
+      "result": "PROVEN via fingerprint + align",
+      "correct_id": true
+    },
+    "crop 20% + rotate 5 + resize 0.6": {
+      "result": "PROVEN via fingerprint + align",
+      "correct_id": true
+    },
+    "unrelated photo (control)": {
+      "result": "no match (correct)"
+    }
+  },
+  "sample_check": {
+    "verified": true,
+    "image_id": 283938441597,
+    "false_accept_bound": 2.980232238769531e-07
+  }
+}

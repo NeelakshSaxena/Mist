@@ -1,5 +1,7 @@
 # Mist v2 — protect → watermark → register → find
 
+> Detailed design and results for the current engine. For an overview, examples and quickstart, start with the [README](../README.md).
+
 `src/mist2/` replaces the v1 watermark engine (kept untouched for reference).
 Run `python -m pytest tests/test_mist2.py tests/test_cloak_eot.py` and `python -m scripts.bench_v2`.
 
@@ -214,6 +216,11 @@ What this says, plainly:
   AI is likely to produce, or keep cloaking optional per image.
 * **The pixel watermark does not survive img2img @ 0.5** (0%, as predicted). Strength 0.3, the actual
   threshold point, was not measured in these runs.
+
+*Update 5 Dec 2026, README figures (3 CC0 photos, same model, `scripts/modal_doc_examples.py`):*
+the watermark was lost at strength **0.3** as well as 0.5 on all three; one JPEG-75 save removed most
+of the cloak's effect; the fingerprint still linked every AI output, cloaked ones included, but only
+as "similar". Three photos is an illustration, not a measurement.
 
 What to try next (in order): measure strength 0.3 and 30+ images before tuning further; move the
 cloak objective from the encoder to the UNet (PhotoGuard "diffusion attack" / Mist textural + SDS loss)
