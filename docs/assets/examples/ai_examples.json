@@ -1,0 +1,145 @@
+{
+  "gpu": "NVIDIA L4",
+  "strengths": "0.3 0.5",
+  "coffee": {
+    "cloak_psnr_db": 38.1,
+    "cloak_ssim": 0.939,
+    "watermark_psnr_db": 42.1,
+    "unprotected @ 0.3": {
+      "ssim_to_original": 0.71
+    },
+    "watermark only @ 0.3": {
+      "ssim_to_original": 0.677,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "watermark + cloak @ 0.3": {
+      "ssim_to_original": 0.553,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "cloak, then JPEG-75 @ 0.3": {
+      "ssim_to_original": 0.651,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "unprotected @ 0.5": {
+      "ssim_to_original": 0.621
+    },
+    "watermark only @ 0.5": {
+      "ssim_to_original": 0.583,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "watermark + cloak @ 0.5": {
+      "ssim_to_original": 0.465,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "cloak, then JPEG-75 @ 0.5": {
+      "ssim_to_original": 0.584,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    }
+  },
+  "chelsea": {
+    "cloak_psnr_db": 37.6,
+    "cloak_ssim": 0.947,
+    "watermark_psnr_db": 41.4,
+    "unprotected @ 0.3": {
+      "ssim_to_original": 0.544
+    },
+    "watermark only @ 0.3": {
+      "ssim_to_original": 0.525,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "watermark + cloak @ 0.3": {
+      "ssim_to_original": 0.408,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "cloak, then JPEG-75 @ 0.3": {
+      "ssim_to_original": 0.506,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "unprotected @ 0.5": {
+      "ssim_to_original": 0.421
+    },
+    "watermark only @ 0.5": {
+      "ssim_to_original": 0.39,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "watermark + cloak @ 0.5": {
+      "ssim_to_original": 0.286,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "cloak, then JPEG-75 @ 0.5": {
+      "ssim_to_original": 0.385,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    }
+  },
+  "rocket": {
+    "cloak_psnr_db": 40.1,
+    "cloak_ssim": 0.946,
+    "watermark_psnr_db": 44.3,
+    "unprotected @ 0.3": {
+      "ssim_to_original": 0.846
+    },
+    "watermark only @ 0.3": {
+      "ssim_to_original": 0.802,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "watermark + cloak @ 0.3": {
+      "ssim_to_original": 0.646,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "cloak, then JPEG-75 @ 0.3": {
+      "ssim_to_original": 0.753,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "unprotected @ 0.5": {
+      "ssim_to_original": 0.81
+    },
+    "watermark only @ 0.5": {
+      "ssim_to_original": 0.76,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "watermark + cloak @ 0.5": {
+      "ssim_to_original": 0.503,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    },
+    "cloak, then JPEG-75 @ 0.5": {
+      "ssim_to_original": 0.699,
+      "watermark_verified": false,
+      "linked": true,
+      "route": "fingerprint-only"
+    }
+  }
+}
