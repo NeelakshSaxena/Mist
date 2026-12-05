@@ -1,0 +1,51 @@
+name: Mist README examples (Modal GPU)
+
+# Renders docs/assets/examples/ai_*.jpg (SD 1.5 img2img on unprotected / watermarked /
+# cloaked photos) with scripts/modal_doc_examples.py and uploads them as an artifact.
+# Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET. Takes ~10 min on an L4.
+on:
+  workflow_dispatch:
+    inputs:
+      strengths:
+        description: "img2img strengths (space separated)"
+        default: "0.3 0.5"
+  push:
+    branches: [docs/professional-readme]
+    paths: [scripts/modal_doc_examples.py, .github/workflows/mist-doc-examples-modal.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mist-ai-eval-modal
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      STRENGTHS: ${{ inputs.strengths || '0.3 0.5' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Modal secrets
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET first."
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q modal
+      - name: Render on Modal
+        run: modal run scripts/modal_doc_examples.py --strengths "$STRENGTHS" --out modal_out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mist-doc-examples
+          path: modal_out/
+          if-no-files-found: ignore
+          retention-days: 14
