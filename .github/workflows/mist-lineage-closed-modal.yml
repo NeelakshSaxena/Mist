@@ -1,0 +1,60 @@
+name: Mist lineage with closed editing models (Modal GPU)
+
+# Runs scripts/modal_lineage_closed.py: when the AI edit comes from a model Mist cannot invert
+# (stand-ins for Nano Banana / ChatGPT: SDXL-Turbo, SD-Turbo), can a rebuilt "likely original"
+# (InstructPix2Pix undo, caption + depth ControlNet redraw) find the source in the registry?
+#   smoke (default): 4 sources, 16 negatives, 4 containers; checks the code end to end (~$0.2).
+#   full  (commit message contains "[phase:full]"): 60 sources, 1,200 unrelated photos, 9 L4
+#         containers, roughly 3-4 GPU-hours (~$3). Commits the report and README figures back.
+# Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
+on:
+  push:
+    branches: [lineage/closed-models]
+    paths: [scripts/modal_lineage_closed.py, scripts/eval_lineage_closed.py,
+            .github/workflows/mist-lineage-closed-modal.yml]
+
+permissions:
+  contents: write   # commits the report back to this branch
+
+concurrency:
+  group: mist-ai-eval-modal
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      PHASE: ${{ contains(github.event.head_commit.message, '[phase:full]') && 'full' || 'smoke' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Modal secrets
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET first."
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q modal "numpy<2.1" opencv-python-headless scipy pillow   # report + figure built locally
+      - name: Run on Modal
+        run: |
+          echo "phase: $PHASE"
+          modal run scripts/modal_lineage_closed.py --phase "$PHASE" \
+            --note "GitHub Actions run ${GITHUB_RUN_ID}, commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}."
+      - name: Job summary
+        if: always()
+        run: cat docs/results/*-ai-lineage-closed.md modal_out/closed-smoke.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Commit report to this branch
+        if: env.PHASE == 'full'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/results/*-ai-lineage-closed.* docs/assets/closed-model
+          git diff --cached --quiet && exit 0
+          git commit -m "results: lineage with closed editing models (run on Modal) [skip ci]"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
