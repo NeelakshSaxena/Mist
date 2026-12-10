@@ -300,12 +300,14 @@ output as its own signed record with `derived_from`, model and prompt hash, and 
 ID under a separate lineage key (a second mark under the photo key interfered with the photo's kept
 mark). `trace()` reads the stamp, walks the `derived_from` chain to the original, and otherwise falls
 back to the registry's perceptual hash, linking only when the best original leads the runner-up by
-at least 17 of 256 bits. On 60 photos among 500 registered originals: stamped outputs are proven
+at least 17 of 256 bits (now 25, see below). On 60 photos among 500 registered originals: stamped outputs are proven
 60/60 as is and after JPEG 75; after crop + shrink + JPEG or another img2img pass the fallback finds
 all 60 with no wrong answer. Without a stamp: 59/60 at strength 0.3, 52–54/60 at 0.5, 12–17/60 at
 0.7. The perceptual hash beat CLIP and DINOv2 global embeddings, so Step 4's "replace the hash" is
-not obviously right for lineage. The 17-bit cut-off was chosen after seeing the 160 negative photos;
-a larger fresh negative set is the next step. Report:
+not obviously right for lineage. The 17-bit cut-off was chosen after seeing the 160 negative photos.
+Re-measured on 4,000 fresh photos (`scripts/eval_phash_cutoff.py`, chosen on 2,000, checked on 2,000
+others) the default is now 25 bits: 2 false links in 4,000 test queries (17 bits: 6), SD 1.5 at 0.5
+linked 230/360 instead of 271/360 ([results/2026-12-10-phash-cutoff.md](results/2026-12-10-phash-cutoff.md)). Report:
 [results/2026-12-10-ai-lineage.md](results/2026-12-10-ai-lineage.md).
 
 **Heavy edits (10 Dec 2026, `scripts/eval_lineage_heavy.py`).** img2img at strength 0.7 / 0.9 starts
@@ -354,8 +356,9 @@ on a few thousand distractor images.
 
 **Step 4b — AI lineage.** *Prototype done 10 Dec 2026 (see AI lineage above):* `lineage.py`,
 15 tests, and a 60-photo Modal evaluation. False-link rate on 2,000 fresh photos measured with the
-heavy-edit test (about 1 in 1,000 queries; still to repeat for the pHash default in `trace()` on its own).
-Still open: (a) optionally an inversion route in `trace()` per open model (SD 1.5 measured); (a2) raise or re-measure the 17-bit pHash default, since the fresh-photo test put the safe cut-off at 28 bits; (b) write a C2PA
+heavy-edit test (about 1 in 1,000 queries), and for the pHash default in `trace()` on its own (25 bits,
+2 false links in 4,000 queries).
+Still open: (a) optionally an inversion route in `trace()` per open model (SD 1.5 measured); (b) write a C2PA
 manifest with the source as an ingredient beside the stamp; (c) a lineage CLI command.
 *Exit:* a false-link rate measured on unseen negatives, with the numbers in this doc.
 

@@ -37,13 +37,15 @@ from .registry import Registry
 
 LINEAGE_KIND = "ai_derivative"
 
-# Measured default for the fingerprint route (docs/results/2026-12-10-ai-lineage.md):
-# the registry's pHash, scored by how far the best original leads the runner-up.
-# 17 of 256 bits (score 17/128) gave 0 false links on 160 unrelated photos
-# (2,100 queries, many of them AI-edited) while linking 54 of 60 SD 1.5 img2img
-# copies at strength 0.5.  It was picked after seeing those negatives, so treat
-# it as a starting point and re-calibrate on a larger negative set.
-PHASH_MARGIN_DEFAULT = 17 / 128
+# Measured default for the fingerprint route (docs/results/2026-12-10-phash-cutoff.md):
+# the registry's pHash, scored by how far the best original leads the runner-up
+# (margin = bits / 128).  25 of 256 bits is the smallest cut-off that none of 4,000
+# calibration queries on 2,000 fresh unrelated photos reached; on 4,000 queries of
+# 2,000 other photos it gave 2 false links (the old 17 gave 6), with 500 registered
+# photos.  pHash distances are in practice always even (each hash sets half
+# its bits), so 25 behaves like 26.  A larger
+# registry gives more near-ties, so re-measure if yours is much bigger.
+PHASH_MARGIN_DEFAULT = 25 / 128
 
 
 # ───────────────────────────── embedders ────────────────────────────────────
