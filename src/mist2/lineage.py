@@ -239,13 +239,13 @@ def record_derivative(generated_bgr: np.ndarray, source_id: int, embed_key: byte
 class Trace:
     found: bool
     proven: bool = False              # keyed watermark verified + signed chain
-    route: str | None = None          # "stamp" | "embedding"
+    route: str | None = None          # "stamp" | "embedding" (any fingerprint route, see method)
     image_id: int | None = None       # the record the image itself matched
     source_id: int | None = None      # the root of the chain: the original photo
     chain: list = field(default_factory=list)  # image ids, matched record -> root
     score: float | None = None        # embedding cosine (route B)
     candidates: list = field(default_factory=list)
-    method: str | None = None         # fingerprint that matched (route B)
+    method: str | None = None         # fingerprint that matched: phash, clip..., inversion(...)
     note: str = ""
 
 
@@ -275,7 +275,8 @@ def _score(hits, margin: bool) -> float:
 
 def trace(img_bgr: np.ndarray, embed_key: bytes, reg: Registry,
           index: LineageIndex | None = None, k: int = 5,
-          phash_threshold: float | None = PHASH_MARGIN_DEFAULT, phash_margin: bool = True) -> Trace:
+          phash_threshold: float | None = PHASH_MARGIN_DEFAULT, phash_margin: bool = True,
+          inversion=None) -> Trace:
     """Where did this image come from?
 
     1. Stamp: read the watermark (directly or via fingerprint + alignment);
@@ -287,6 +288,11 @@ def trace(img_bgr: np.ndarray, embed_key: bytes, reg: Registry,
        route's calibrated threshold is reported as likely derived from it.
        The score is the similarity, or with margin=True the lead of the best
        original over the runner-up.  Evidence, not proof.
+    3. Inversion (optional, `inversion=mist2.inversion.InversionIndex(reg)`):
+       only if nothing above matched, run the image backwards through
+       Stable Diffusion 1.5 (and SDXL where enabled) and compare with the
+       registered photos.  Catches heavy img2img edits the fingerprints miss;
+       needs the model weights and takes seconds per image on a GPU.
     """
     from . import finder as F
     for key, what in ((lineage_key(embed_key), "lineage stamp"), (embed_key, "photo mark")):
@@ -296,15 +302,23 @@ def trace(img_bgr: np.ndarray, embed_key: bytes, reg: Registry,
             return Trace(True, True, "stamp", f.image_id, chain[-1], chain,
                          note=f"{what} verified via {f.route}; false-accept bound "
                               f"{min(1.0, 2 * f.false_accept):.1e} (two keys tried)")
+    # each route is computed only if the ones before it found nothing (inversion is slow)
     routes = []
     if phash_threshold is not None:
-        routes.append(("phash", _by_root(_phash_hits(img_bgr, reg, k), reg), phash_threshold, phash_margin))
+        routes.append(("phash", lambda: _phash_hits(img_bgr, reg, k), phash_threshold, phash_margin))
     if index is not None and len(index):
-        routes.append((index.embedder.name, _by_root(index.search(img_bgr, k), reg),
-                       index.threshold, index.margin))
+        routes.append((index.embedder.name, lambda: index.search(img_bgr, k), index.threshold, index.margin))
+    if inversion is not None and len(inversion):
+        # name and cut-off depend on whether SDXL loads, so they are read only when this route runs
+        routes.append((lambda: inversion.name, lambda: inversion.search(img_bgr, k),
+                       lambda: inversion.threshold, True))
     if not routes:
         return Trace(False, note="no verified watermark and no fingerprint route configured")
-    for name, hits, thr, margin in routes:
+    last = (None, [], False)
+    for name, search, thr, margin in routes:
+        hits = _by_root(search(), reg)
+        name, thr = (name() if callable(name) else name), (thr() if callable(thr) else thr)
+        last = (name, hits, margin)
         if thr is None or not hits:
             continue
         sc = _score(hits, margin)
@@ -315,6 +329,6 @@ def trace(img_bgr: np.ndarray, embed_key: bytes, reg: Registry,
             return Trace(True, False, "embedding", best_id, chain[-1], chain, score=sc, candidates=hits,
                          method=name, note=f"likely derived ({name} {what} {sc:.3f} >= {thr:.3f}); "
                               "similarity evidence, not proof")
-    name, hits, _, margin = routes[-1]
+    name, hits, margin = last
     return Trace(False, score=_score(hits, margin), candidates=hits,
                  note="no verified watermark; no fingerprint match above its threshold")
