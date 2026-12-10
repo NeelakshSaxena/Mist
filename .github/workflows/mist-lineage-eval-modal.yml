@@ -1,0 +1,57 @@
+name: Mist AI lineage test (Modal GPU)
+
+# Runs scripts/modal_lineage_eval.py: can Mist tell which registered photo an AI image
+# was made from? SD 1.5 and SDXL-Turbo img2img on Unsplash photos, matched by pHash,
+# CLIP and DINOv2, plus the cooperative stamp route. One L4, roughly 20-30 min of GPU.
+# Writes docs/results/<date>-ai-lineage.{md,json} and, on any branch other than main,
+# commits them back to that branch.
+# Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
+on:
+  workflow_dispatch:
+  push:
+    branches: [lineage/prototype]
+    paths: [scripts/modal_lineage_eval.py, scripts/eval_lineage.py, src/mist2/lineage.py,
+            .github/workflows/mist-lineage-eval-modal.yml]
+
+permissions:
+  contents: write   # commits the report back to a non-main branch
+
+concurrency:
+  group: mist-ai-eval-modal
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Modal secrets
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET first."
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q modal "numpy<2.1"
+      - name: Run on Modal
+        run: |
+          modal run scripts/modal_lineage_eval.py \
+            --note "GitHub Actions run ${GITHUB_RUN_ID}, commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}."
+      - name: Job summary
+        if: always()
+        run: cat docs/results/*-ai-lineage.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Commit report to this branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/results/*-ai-lineage.*
+          git diff --cached --quiet && exit 0
+          git commit -m "results: AI lineage test (run on Modal) [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

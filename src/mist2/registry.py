@@ -105,8 +105,14 @@ class Registry:
 
     def register(self, published_bgr: np.ndarray, published_bytes: bytes,
                  owner_priv: Ed25519PrivateKey, image_id: int,
-                 original_bytes: bytes | None = None, note: str = "") -> Record:
-        """Register the image *as published* (i.e. after cloak + watermark)."""
+                 original_bytes: bytes | None = None, note: str = "",
+                 extra: dict | None = None) -> Record:
+        """Register the image *as published* (i.e. after cloak + watermark).
+
+        `extra` adds signed fields to the record body, e.g. lineage
+        (`derived_from`, `model`) - see lineage.py.  Records without it are
+        byte-for-byte the same as before.
+        """
         ph = FP.phash256(published_bgr)
         body = {
             "v": 1,
@@ -118,6 +124,11 @@ class Registry:
             "phash256": ph.hex(),
             "note": note,
         }
+        if extra:
+            clash = set(extra) & set(body)
+            if clash:
+                raise ValueError(f"extra fields clash with record fields: {sorted(clash)}")
+            body.update(extra)
         sig = owner_priv.sign(_canon(body)).hex()
         prev = self._tip()
         entry = hashlib.sha256(prev + _canon(body) + bytes.fromhex(sig)).digest()
@@ -137,6 +148,18 @@ class Registry:
         r = self.db.execute("SELECT body,signature,prev_hash,entry_hash FROM log WHERE image_id=?",
                             (image_id,)).fetchone()
         return Record(json.loads(r[0]), r[1], r[2], r[3]) if r else None
+
+    def lineage(self, image_id: int, max_depth: int = 32) -> list[Record]:
+        """Follow `derived_from` links: [this record, its source, ..., the root]."""
+        out, seen, cur = [], set(), image_id
+        while cur is not None and cur not in seen and len(out) < max_depth:
+            rec = self.get(cur)
+            if rec is None:
+                break
+            out.append(rec)
+            seen.add(cur)
+            cur = rec.body.get("derived_from")
+        return out
 
     def reference(self, image_id: int) -> np.ndarray | None:
         import cv2
