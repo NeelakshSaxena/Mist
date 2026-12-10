@@ -76,6 +76,7 @@ Linked 614 of 1440 source queries; 4 false links on 4000 test negative queries (
 - **The pHash default in `trace()` looks too loose.** On these fresh negatives pHash's margin cut-off
   came out at 28 of 256 bits (0.219), above the 17-bit default, so that default would wrongly link at
   least one of the 1,000 calibration queries. It should be raised or re-measured on its own.
+  (Done the same day on 4,000 fresh photos: the default is now 25 bits, see [2026-12-10-phash-cutoff.md](2026-12-10-phash-cutoff.md).)
 - **Cost:** about 0.6 s of L4 GPU per query for the inversion, so this is a server-side check, not
   something for every lookup.
 - Pilot (development set, same photos as the 10 Dec test):

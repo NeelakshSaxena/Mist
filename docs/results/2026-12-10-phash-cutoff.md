@@ -36,6 +36,20 @@ Linked = the right photo is first and leads by at least the cut-off. Sources: 60
 | sdxl-turbo@0.7 | 0 → 0 of 9 | 0 → 0 of 10 | 0 → 0 of 6 |
 | untouched | 60 → 60 of 60 | 60 → 60 of 60 | 60 → 60 of 60 |
 
+## What this means
+
+- **The default is now 25 bits** (`lineage.PHASH_MARGIN_DEFAULT = 25/128`), by the rule fixed before
+  the run. pHash distances are in practice always even (each hash sets half its bits; all 20,680 measured here were), so 25 behaves like 26.
+- **It is not zero false links.** 2 of 4,000 test queries still linked to the wrong photo (about 1 in
+  2,000; 95% upper bound 1.6 in 1,000), and one calibration query in the heavy-edit test reached 28
+  bits. A fingerprint link stays "likely derived from", not proof. 32 bits gave no false links on this
+  test set, but picking it from the test set would be tuning on the answer, and it would drop SD 1.5
+  at 0.5 from 230 to 177 linked.
+- **What it costs:** fewer links after medium AI edits (SD 1.5 at 0.5: 271 to 230 of 360; SDXL-Turbo
+  at 0.5: 95 to 48). Untouched copies, including cropped and re-saved ones, still link 180 of 180.
+- **Registry size matters:** this was measured with 500 registered photos. A much larger registry has
+  more near-ties, so the false-link rate per query will rise; re-run this test at that size.
+
 ## Setup
 
 - photos: Unsplash Lite (research use, not redistributed), 512 x 512 centre crops; 4000 negatives that neither earlier lineage test used, first 2000 calibration, last 2000 test

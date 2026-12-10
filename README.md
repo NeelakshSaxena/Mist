@@ -295,8 +295,12 @@ then shared as is, as JPEG 75, or cropped, shrunk and re-saved. Full report:
 | SDXL-Turbo @ 0.5, no stamp | — | 21–24/60 |
 
 Route B uses the existing perceptual hash and links only when the best original leads the runner-up
-by 17 of 256 bits; it beat CLIP and DINOv2 embeddings here. That cut-off gave 0 false links on 160
-unrelated photos, but it was set after seeing them, so treat it as a first estimate.
+by at least 25 of 256 bits; it beat CLIP and DINOv2 embeddings here. The table above used the first
+cut-off, 17 bits, which was set after seeing its 160 negatives. Re-measured on 4,000 fresh unrelated
+photos (cut-off chosen on 2,000, false links counted on 2,000 others), 25 bits gave 2 false links in
+4,000 test queries where 17 gave 6. The price is fewer links after medium edits: SD 1.5 at strength
+0.5 links 230 of 360 instead of 271, and at 0.3 311 instead of 335; untouched re-shares still link
+180 of 180. Report: [docs/results/2026-12-10-phash-cutoff.md](docs/results/2026-12-10-phash-cutoff.md).
 
 **Heavy AI edits (10 Dec 2026, experimental).** Running the AI image backwards through Stable
 Diffusion (DDIM inversion) and fusing it with colour layout traces much heavier edits, but only when
@@ -315,8 +319,8 @@ Reports: [pilot](docs/results/2026-12-10-ai-lineage-heavy-pilot.md),
 What this does not do: it needs the generating model's weights (closed models cannot be inverted),
 it costs about 0.6 s of GPU per query, and at 1 false link in 1,000 a match is "likely made from",
 not proof (the goal is under 1 in 100,000). After a heavy edit plus crop, resize and re-save it
-traced only 5–7 of 60 at strength 0.9. The same test put the safe pHash cut-off at 28 bits on fresh
-photos, so the 17-bit default in `trace()` is too loose and needs re-measuring.
+traced only 5–7 of 60 at strength 0.9. The same test showed the 17-bit pHash default in
+`trace()` was too loose; it has since been re-measured and raised to 25 bits (Route B above).
 
 ## What works today
 

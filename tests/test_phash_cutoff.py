@@ -81,3 +81,14 @@ def test_jobs_layout():
     n = C.negative_jobs(12)
     assert len(n) == 24 and {j["kind"] for j in n} == {"ai", "plain"}
     assert {j["edit"][:2] for j in n if j["edit"]} == set(C.EDITS)
+
+
+def test_default_matches_the_measurement():
+    """PHASH_MARGIN_DEFAULT is the cut-off the latest committed measurement chose."""
+    import glob
+    import json
+    runs = sorted(glob.glob(os.path.join(os.path.dirname(__file__), "..", "docs", "results", "*-phash-cutoff.json")))
+    if not runs:
+        pytest.skip("no measurement committed")
+    chosen = json.load(open(runs[-1]))["analysis"]["chosen_bits"]
+    assert L.PHASH_MARGIN_DEFAULT == pytest.approx(chosen / 128)
