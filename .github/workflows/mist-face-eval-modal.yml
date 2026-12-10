@@ -14,9 +14,24 @@ on:
       lora_ids:
         description: "Identities for the LoRA test (0 = skip)"
         default: "3"
+      strengths:
+        description: "img2img strengths"
+        default: "0.3 0.5 0.7"
+      conditions:
+        description: "img2img conditions: base, all, or a list (see eval_face_recreation.COND_ORDER)"
+        default: "all"
+      lora_conditions:
+        description: "LoRA conditions"
+        default: "clean mist mist_jpeg75 mistx mistx_jpeg75"
+      shards:
+        description: "img2img containers in parallel (LoRA: one per identity when > 1)"
+        default: "5"
+      tag:
+        description: "Suffix for the report file name"
+        default: "pipeline-cloak"
   push:
-    branches: [eval/face-recreation]
-    paths: [scripts/modal_face_eval.py, scripts/eval_face_recreation.py,
+    branches: [eval/face-recreation, cloak/pipeline-eot]
+    paths: [scripts/modal_face_eval.py, scripts/eval_face_recreation.py, src/mist2/cloak_sd.py,
             .github/workflows/mist-face-eval-modal.yml]
 
 permissions:
@@ -29,12 +44,18 @@ concurrency:
 jobs:
   eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 150
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      I2I_IDS: ${{ inputs.i2i_ids || '30' }}
-      LORA_IDS: ${{ inputs.lora_ids || '3' }}
+      # defaults for a push: PILOT (4 people, strength 0.5, no LoRA) to time the new cloak
+      I2I_IDS: ${{ inputs.i2i_ids || '4' }}
+      LORA_IDS: ${{ inputs.lora_ids || '0' }}
+      STRENGTHS: ${{ inputs.strengths || '0.5' }}
+      CONDITIONS: ${{ inputs.conditions || 'all' }}
+      LORA_CONDITIONS: ${{ inputs.lora_conditions || 'clean mist mist_jpeg75 mistx mistx_jpeg75' }}
+      SHARDS: ${{ inputs.shards || '2' }}
+      TAG: ${{ inputs.tag || 'pipeline-cloak-pilot' }}
     steps:
       - uses: actions/checkout@v4
       - name: Check Modal secrets
@@ -50,16 +71,18 @@ jobs:
       - name: Run on Modal
         run: |
           modal run scripts/modal_face_eval.py --i2i-ids "$I2I_IDS" --lora-ids "$LORA_IDS" \
+            --strengths "$STRENGTHS" --conditions "$CONDITIONS" --lora-conditions "$LORA_CONDITIONS" \
+            --shards "$SHARDS" --tag "$TAG" \
             --note "GitHub Actions run ${GITHUB_RUN_ID}, commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}."
       - name: Job summary
         if: always()
-        run: cat docs/results/*-face-recreation.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+        run: cat docs/results/*-face-recreation*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
       - name: Commit report to this branch
         if: github.ref != 'refs/heads/main'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/results/*-face-recreation.*
+          git add docs/results/*-face-recreation*
           git diff --cached --quiet && exit 0
-          git commit -m "results: face-recreation test (run on Modal) [skip ci]"
+          git commit -m "results: face-recreation test ${TAG} (run on Modal) [skip ci]"
           git push origin "HEAD:${GITHUB_REF_NAME}"

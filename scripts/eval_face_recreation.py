@@ -52,9 +52,17 @@ CLOAK_VAE = "stabilityai/sd-vae-ft-mse"
 EDIT_PROMPT = "a portrait photo of a person"
 LORA_PROMPTS = ["a photo of sks person", "a close-up portrait photo of sks person, looking at the camera"]
 FAR = 0.01                                     # false-match rate used to set the threshold
-COND_ORDER = ["clean", "clean_jpeg75", "mist", "mist_jpeg75"]
+COND_ORDER = ["clean", "clean_jpeg75", "clean_resize",
+              "mist", "mist_jpeg75", "mist_resize",
+              "mistx", "mistx_jpeg75", "mistx_resize"]
 COND_LABEL = {"clean": "unprotected", "clean_jpeg75": "unprotected, JPEG-75",
-              "mist": "Mist (watermark + cloak)", "mist_jpeg75": "Mist, then JPEG-75"}
+              "clean_resize": "unprotected, resized",
+              "mist": "Mist, current cloak", "mist_jpeg75": "current cloak, then JPEG-75",
+              "mist_resize": "current cloak, then resized",
+              "mistx": "Mist, new cloak", "mistx_jpeg75": "new cloak, then JPEG-75",
+              "mistx_resize": "new cloak, then resized"}
+BASE_CONDS = ["clean", "clean_jpeg75", "mist", "mist_jpeg75"]          # the 2026-12-10 run
+RESIZE = 0.6        # "resized": area down-scale to 0.6x (307 px), bicubic back to 512 px
 
 
 # ───────────────────────────── data ─────────────────────────────────────────
@@ -107,6 +115,23 @@ def jpeg(img, q=75):
     return cv2.imdecode(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, q])[1], 1)
 
 
+def resize(img, f=RESIZE):
+    """Down-scale (as a site re-hosting a smaller copy would) and back up to the original size."""
+    import cv2
+    h, w = img.shape[:2]
+    small = cv2.resize(img, (int(w * f), int(h * f)), interpolation=cv2.INTER_AREA)
+    return cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC)
+
+
+def post(img, cond):
+    """Apply the post-processing named by a condition's suffix."""
+    if cond.endswith("_jpeg75"):
+        return jpeg(img)
+    if cond.endswith("_resize"):
+        return resize(img)
+    return img
+
+
 # ───────────────────────────── face recognition ─────────────────────────────
 class FaceID:
     """InsightFace buffalo_l (RetinaFace + ArcFace). Returns a unit embedding or None."""
@@ -139,11 +164,27 @@ def cos(a, b):
 
 # ───────────────────────────── protection ───────────────────────────────────
 class Protector:
-    """Mist exactly as a user would run it with --cloak: cloak (eps 4/255) then watermark."""
+    """Mist exactly as a user would run it: cloak (eps 4/255) then watermark.
 
-    def __init__(self, cloak_steps: int = 100, eps: float = 4 / 255.0, device: str = "cuda"):
+    method="encoder":  the current cloak (src/mist2/cloak.py, VAE-encoder PGD with EOT).
+    method="pipeline": the new cloak (src/mist2/cloak_sd.py, PhotoGuard-style attack on the
+                       SD 1.5 img2img pipeline with JPEG/resize EOT). Pass `pipe` to share its
+                       VAE/UNet/text encoder instead of loading a second copy."""
+
+    def __init__(self, cloak_steps: int = 100, eps: float = 4 / 255.0, device: str = "cuda",
+                 method: str = "encoder", pipe=None):
         from src.mist2 import cloak as C, registry as R
-        self.vae = C.load_vae(CLOAK_VAE, device)
+        self.method, self.cloaker, self.vae = method, None, None
+        if method == "pipeline":
+            from src.mist2 import cloak_sd
+            comps = None
+            if pipe is not None:
+                from diffusers import DDPMScheduler
+                comps = (pipe.vae, pipe.unet, pipe.tokenizer, pipe.text_encoder,
+                         DDPMScheduler.from_config(pipe.scheduler.config))
+            self.cloaker = cloak_sd.PipelineCloaker(SD_MODEL, device, components=comps)
+        else:
+            self.vae = C.load_vae(CLOAK_VAE, device)
         self.key = os.urandom(32)
         self.owner, _ = R.generate_owner_keys()
         self.reg = R.Registry()
@@ -152,8 +193,8 @@ class Protector:
     def __call__(self, img):
         from src.mist2 import pipeline
         r = pipeline.protect(img, self.key, self.owner, self.reg, vae=self.vae,
-                             cloak_eps=self.eps, cloak_steps=self.steps)
-        return r.image, r.psnr_total
+                             cloak_eps=self.eps, cloak_steps=self.steps, cloaker=self.cloaker)
+        return r.image, r.psnr_total, r.cloak or {}
 
 
 def ssim(a, b):
@@ -163,15 +204,21 @@ def ssim(a, b):
 
 # ───────────────────────────── test 1: img2img ──────────────────────────────
 def img2img_test(people, n_ids=30, strengths=(0.3, 0.5, 0.7), cloak_steps=100,
-                 insightface_root="/cache/insightface", seed=0, device="cuda") -> dict:
+                 insightface_root="/cache/insightface", seed=0, device="cuda",
+                 conditions=tuple(BASE_CONDS), shard=(0, 1), new_cloak_steps=100) -> dict:
+    """shard=(i, n): run only identities i, i+n, i+2n, ... (calibration always uses all of them,
+    so every shard computes the same threshold and the shards can be merged)."""
     import torch
     from scripts.eval_ai_protection import SDBackend
 
     t0 = time.time()
     ids = pick_identities(people, n_ids, 2, seed)
     fid = FaceID(insightface_root)
-    prot = Protector(cloak_steps, device=device)
     sd = SDBackend(SD_MODEL, device, EDIT_PROMPT, 30, 7.5)
+    prot = Protector(cloak_steps, device=device) if any(c.startswith("mist_") or c == "mist"
+                                                         for c in conditions) else None
+    protx = (Protector(new_cloak_steps, device=device, method="pipeline", pipe=sd.pipe)
+             if any(c.startswith("mistx") for c in conditions) else None)
 
     # embeddings of untouched photos: source (photo 1) and reference (photo 2)
     src = {p: face_crop(people[p][0]) for p in ids}
@@ -183,14 +230,20 @@ def img2img_test(people, n_ids=30, strengths=(0.3, 0.5, 0.7), cloak_steps=100,
     impostor += [cos(e_ref[p], e_ref[q]) for p in ids for q in ids if p < q]
     impostor += [cos(e_src[p], e_src[q]) for p in ids for q in ids if p < q]
 
-    rows, inputs = [], []
-    for n, p in enumerate(ids):
-        mist_img, psnr = prot(src[p])
-        conds = {"clean": src[p], "clean_jpeg75": jpeg(src[p]),
-                 "mist": mist_img, "mist_jpeg75": jpeg(mist_img)}
-        for c, img in conds.items():
+    mine = [(n, p) for n, p in enumerate(ids) if n % shard[1] == shard[0]]
+    rows, inputs, t_load = [], [], time.time() - t0
+    for j, (n, p) in enumerate(mine):
+        made = {"clean": (src[p], float("nan"), {})}
+        if prot:
+            made["mist"] = prot(src[p])
+        if protx:
+            made["mistx"] = protx(src[p])
+        for c in conditions:
+            base, psnr, cinfo = made[c.split("_")[0]]
+            img = post(base, c)
             e_in = fid(img)
-            inputs.append({"id": p, "condition": c, "psnr": psnr if c.startswith("mist") else float("nan"),
+            inputs.append({"id": p, "condition": c, "psnr": psnr, "cloak_psnr": cinfo.get("psnr", float("nan")),
+                           "cloak_linf": cinfo.get("linf", float("nan")),
                            "ssim_in": ssim(src[p], img), "in_detected": int(e_in is not None),
                            "in_sim_ref": cos(e_in, e_ref[p])})
             for s in strengths:
@@ -202,10 +255,26 @@ def img2img_test(people, n_ids=30, strengths=(0.3, 0.5, 0.7), cloak_steps=100,
                              "sim_ref": cos(e, e_ref[p]), "sim_src": cos(e, e_src[p]),
                              "ssim_src": ssim(src[p], out)})
         el = time.time() - t0
-        print(f"  img2img [{n + 1}/{len(ids)}] {el / (n + 1):.0f}s/identity", flush=True)
+        print(f"  img2img shard {shard[0]} [{j + 1}/{len(mine)}] {el / (j + 1):.0f}s/identity"
+              + (f", new cloak {protx.cloaker.seconds / protx.cloaker.images:.0f}s/photo" if protx else ""),
+              flush=True)
     return {"rows": rows, "inputs": inputs, "genuine": genuine, "impostor": impostor,
-            "ids": ids, "strengths": list(strengths), "seconds": time.time() - t0,
+            "ids": ids, "strengths": list(strengths), "conditions": list(conditions),
+            "seconds": time.time() - t0, "load_seconds": t_load,
+            "new_cloak_seconds": protx.cloaker.seconds if protx else 0.0,
+            "new_cloak_images": protx.cloaker.images if protx else 0,
             "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"}
+
+
+def merge_img2img(parts: list[dict]) -> dict:
+    """Combine shards of img2img_test (they share ids order and calibration)."""
+    m = dict(parts[0])
+    for k in ("rows", "inputs"):
+        m[k] = [r for p in parts for r in p[k]]
+    for k in ("seconds", "load_seconds", "new_cloak_seconds", "new_cloak_images"):
+        m[k] = sum(p[k] for p in parts)
+    m["shards"] = len(parts)
+    return m
 
 
 # ───────────────────────────── test 2: LoRA personalisation ─────────────────
@@ -263,22 +332,31 @@ def _train_lora(pipe, imgs, steps, seed, rank=8, lr=1e-4):
     return unet, float(np.mean(losses[-50:]))
 
 
+LORA_CONDS = ("clean", "mist", "mist_jpeg75", "mistx", "mistx_jpeg75")
+
+
 def lora_test(people, n_ids=3, n_train=6, n_held=6, steps=400, n_gen=4, cloak_steps=100,
-              insightface_root="/cache/insightface", seed=0, exclude=(), device="cuda") -> dict:
+              insightface_root="/cache/insightface", seed=0, exclude=(), device="cuda",
+              conditions=("clean", "mist", "mist_jpeg75"), only=None, new_cloak_steps=100) -> dict:
+    """only: list of identity indices to run (for one container per identity)."""
     import torch
     from diffusers import StableDiffusionPipeline
 
     t0 = time.time()
     ids = pick_identities(people, n_ids, n_train + n_held, seed + 1, exclude)
     fid = FaceID(insightface_root)
-    prot = Protector(cloak_steps, device=device)
     pipe = StableDiffusionPipeline.from_pretrained(SD_MODEL, torch_dtype=torch.float16, safety_checker=None,
                                                    requires_safety_checker=False).to(device)
     pipe.set_progress_bar_config(disable=True)
     base_unet = pipe.unet
+    prot = Protector(cloak_steps, device=device) if any(c.split("_")[0] == "mist" for c in conditions) else None
+    protx = (Protector(new_cloak_steps, device=device, method="pipeline", pipe=pipe)
+             if any(c.startswith("mistx") for c in conditions) else None)
 
-    rows, info = [], []
+    rows, info, t_load = [], [], time.time() - t0
     for n, p in enumerate(ids):
+        if only is not None and n not in only:
+            continue
         files = people[p]
         train = [face_crop(f) for f in files[:n_train]]
         held = [fid(face_crop(f)) for f in files[n_train:n_train + n_held]]
@@ -286,8 +364,12 @@ def lora_test(people, n_ids=3, n_train=6, n_held=6, steps=400, n_gen=4, cloak_st
         if not held:
             print(f"  lora: no face found in any held-out photo of identity {n + 1}; skipped", flush=True)
             continue
-        prot_imgs = [prot(im)[0] for im in train]
-        sets = {"clean": train, "mist": prot_imgs, "mist_jpeg75": [jpeg(im) for im in prot_imgs]}
+        made = {"clean": train}
+        if prot:
+            made["mist"] = [prot(im)[0] for im in train]
+        if protx:
+            made["mistx"] = [protx(im)[0] for im in train]
+        sets = {c: [post(im, c) for im in made[c.split("_")[0]]] for c in conditions}
         # how recognisable are the training photos themselves (control)
         for c, imgs in sets.items():
             es = [fid(im) for im in imgs]
@@ -295,6 +377,7 @@ def lora_test(people, n_ids=3, n_train=6, n_held=6, steps=400, n_gen=4, cloak_st
                          "train_sim_held": float(np.nanmean([np.mean([cos(e, h) for h in held]) for e in es
                                                               if e is not None]))})
         for c, imgs in sets.items():
+            # the new cloak shares pipe.unet; LoRA training loads its own UNet copy
             unet, last_loss = _train_lora(pipe, imgs, steps, seed + n)
             pipe.unet = unet
             k = 0
@@ -314,8 +397,21 @@ def lora_test(people, n_ids=3, n_train=6, n_held=6, steps=400, n_gen=4, cloak_st
             torch.cuda.empty_cache()
         print(f"  lora [{n + 1}/{len(ids)}] {time.time() - t0:.0f}s", flush=True)
     return {"rows": rows, "train_info": info, "ids": ids, "steps": steps, "n_train": n_train,
-            "n_held": n_held, "seconds": time.time() - t0,
+            "n_held": n_held, "seconds": time.time() - t0, "load_seconds": t_load,
+            "conditions": list(conditions),
+            "new_cloak_seconds": protx.cloaker.seconds if protx else 0.0,
+            "new_cloak_images": protx.cloaker.images if protx else 0,
             "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"}
+
+
+def merge_lora(parts: list[dict]) -> dict:
+    m = dict(parts[0])
+    for k in ("rows", "train_info"):
+        m[k] = [r for p in parts for r in p[k]]
+    for k in ("seconds", "load_seconds", "new_cloak_seconds", "new_cloak_images"):
+        m[k] = sum(p[k] for p in parts)
+    m["shards"] = len(parts)
+    return m
 
 
 # ───────────────────────────── summary ──────────────────────────────────────
@@ -368,12 +464,27 @@ def summarise(i2i: dict | None, lora: dict | None) -> dict:
                     cell["d_sim_ref_ci"] = _boot_ci(d_sim)
                     cell["d_match"] = float(np.mean(d_m)) if d_m else float("nan")
                     cell["d_match_ci"] = _boot_ci(d_m)
+                if c.startswith("mistx"):
+                    # paired against the current cloak under the same post-processing
+                    cur = by[("mist" + c[len("mistx"):], s)]
+                    if cur:
+                        cm = {k: float(r["detected"] and r["sim_ref"] >= thr) for k, r in cur.items()}
+                        d_m = [match[k] - cm[k] for k in rs if k in cm]
+                        d_sim = [rs[k]["sim_ref"] - cur[k]["sim_ref"] for k in rs if k in cur]
+                        cell["vs_current_match"] = float(np.mean(d_m)) if d_m else float("nan")
+                        cell["vs_current_match_ci"] = _boot_ci(d_m)
+                        cell["vs_current_cos"] = float(np.nanmean(d_sim)) if d_sim else float("nan")
+                        cell["vs_current_cos_ci"] = _boot_ci(d_sim)
                 cells.append(cell)
         S["img2img"] = cells
         inp = defaultdict(list)
         for r in i2i["inputs"]:
             inp[r["condition"]].append(r)
         S["inputs"] = {c: {"psnr": float(np.nanmean([r["psnr"] for r in rs])) if c.startswith("mist") else None,
+                           "cloak_psnr": float(np.nanmean([r.get("cloak_psnr", np.nan) for r in rs]))
+                           if c.startswith("mist") else None,
+                           "cloak_linf": float(np.nanmax([r.get("cloak_linf", np.nan) for r in rs]))
+                           if c.startswith("mist") else None,
                            "ssim": float(np.mean([r["ssim_in"] for r in rs])),
                            "detected": float(np.mean([r["in_detected"] for r in rs])),
                            "sim_ref": float(np.nanmean([r["in_sim_ref"] for r in rs])),
@@ -392,7 +503,7 @@ def summarise(i2i: dict | None, lora: dict | None) -> dict:
                         "match": float(np.mean([r["detected"] and r["sim_ref"] >= thr for r in rs])),
                         "loss": rs[0]["loss"]})
         tot = []
-        for c in ("clean", "mist", "mist_jpeg75"):
+        for c in COND_ORDER:
             rs = [r for r in lora["rows"] if r["condition"] == c]
             if rs:
                 tot.append({"condition": c, "n": len(rs),
@@ -419,7 +530,10 @@ def report_md(S: dict, i2i: dict | None, lora: dict | None, meta: dict) -> str:
     L += [f"- GPU: {meta.get('gpu', '?')} | generated: {meta.get('date', '?')}",
           f"- faces: LFW funneled, central 160 px crop upscaled to 512 px | identity model: InsightFace buffalo_l (ArcFace)",
           f"- edit model: `{SD_MODEL}`, prompt \"{EDIT_PROMPT}\", 30 steps, CFG 7.5, same seed for every condition",
-          f"- Mist: `pipeline.protect` with the cloak on (eps 4/255, 100 PGD steps, VAE `{CLOAK_VAE}`), then the watermark", ""]
+          f"- current cloak: `pipeline.protect` with the encoder cloak (eps 4/255, 100 PGD steps, VAE `{CLOAK_VAE}`), then the watermark",
+          f"- new cloak: `pipeline.protect` with `cloak_sd.PipelineCloaker` (eps 4/255, {meta.get('new_cloak_steps', 100)} PGD "
+          f"steps, 4-step DDIM chain of SD 1.5 with an empty prompt, EOT over differentiable JPEG / resize / noise), then the watermark",
+          f"- resized: area down-scale to {RESIZE}x, bicubic back to 512 px; JPEG-75: OpenCV quality 75", ""]
     if "calibration" in S:
         k = S["calibration"]
         L += ["## Same-person threshold", "",
@@ -428,11 +542,16 @@ def report_md(S: dict, i2i: dict | None, lora: dict | None, meta: dict) -> str:
               f"{_pct(k['clean_true_match_rate'])} of the {k['n_genuine']} genuine pairs pass "
               f"(mean cosine {k['genuine_mean']:.3f}; impostors {k['impostor_mean']:.3f}).", ""]
         L += ["## Published image (before any AI)", "",
-              "| input | PSNR vs original | SSIM | face found | cos to reference | same person |", "|---|---|---|---|---|---|"]
+              "PSNR is of the published Mist image (cloak + watermark) against the original; the cloak alone "
+              "is in brackets with its largest pixel change (0-255 scale).", "",
+              "| input | PSNR vs original [cloak only, max change] | SSIM | face found | cos to reference | same person |",
+              "|---|---|---|---|---|---|"]
         for c in COND_ORDER:
             r = S["inputs"].get(c)
             if r:
-                L.append(f"| {COND_LABEL[c]} | {_f(r['psnr'], 1) if r['psnr'] is not None else '-'} | {_f(r['ssim'])} | "
+                ps = "-" if r["psnr"] is None else (f"{_f(r['psnr'], 1)} [{_f(r.get('cloak_psnr'), 1)} dB, "
+                                                    f"{_f(r.get('cloak_linf'), 0)}]")
+                L.append(f"| {COND_LABEL[c]} | {ps} | {_f(r['ssim'])} | "
                          f"{_pct(r['detected'])} | {_f(r['sim_ref'])} | {_pct(r['match'])} |")
         n = len(i2i["ids"]) if i2i else 0
         L += ["", f"## Test 1: img2img edit ({n} identities)", "",
@@ -442,6 +561,7 @@ def report_md(S: dict, i2i: dict | None, lora: dict | None, meta: dict) -> str:
               "less recognisable.", "",
               "| strength | input | face found | cos to reference | same person | Δ cos [95% CI] | Δ same person [95% CI] | SSIM to source |",
               "|---|---|---|---|---|---|---|---|"]
+        vs = [c for c in S["img2img"] if "vs_current_match" in c]
         for c in S["img2img"]:
             dci = c.get("d_sim_ref_ci", (None, None))
             mci = c.get("d_match_ci", (None, None))
@@ -449,12 +569,26 @@ def report_md(S: dict, i2i: dict | None, lora: dict | None, meta: dict) -> str:
             dmat = (f"{c['d_match']:+.0%} [{dci_fmt(mci[0])}, {dci_fmt(mci[1])}]" if "d_match" in c else "-")
             L.append(f"| {c['strength']} | {COND_LABEL[c['condition']]} | {_pct(c['detected'])} | {_f(c['sim_ref'])} | "
                      f"{_pct(c['match'])} | {dcos} | {dmat} | {_f(c['ssim_src'])} |")
+        if vs:
+            L += ["", "### New cloak against the current cloak", "",
+                  "Same photos, same seeds; the difference is paired per identity (95% bootstrap interval). "
+                  "Negative means the new cloak protects better.", "",
+                  "| strength | after | same person: current -> new | Δ same person [95% CI] | Δ cos [95% CI] |",
+                  "|---|---|---|---|---|"]
+            cells = {(c["condition"], c["strength"]): c for c in S["img2img"]}
+            for c in vs:
+                cur = cells.get(("mist" + c["condition"][len("mistx"):], c["strength"]))
+                after = {"mistx": "nothing", "mistx_jpeg75": "JPEG-75", "mistx_resize": "resize"}[c["condition"]]
+                mci, cci = c["vs_current_match_ci"], c["vs_current_cos_ci"]
+                L.append(f"| {c['strength']} | {after} | {_pct(cur['match']) if cur else 'n/a'} -> {_pct(c['match'])} | "
+                         f"{c['vs_current_match']:+.0%} [{dci_fmt(mci[0])}, {dci_fmt(mci[1])}] | "
+                         f"{_f(c['vs_current_cos'], 3, True)} [{_f(cci[0], 3, True)}, {_f(cci[1], 3, True)}] |")
     if "lora" in S and lora:
         Lr = S["lora"]
         L += ["", f"## Test 2: LoRA personalisation ({len(lora['ids'])} identities)", "",
               f"Rank-8 LoRA on the UNet attention, {lora['steps']} steps, lr 1e-4, {lora['n_train']} training "
               f"photos (plus mirror copies), no prior preservation. {len(LORA_PROMPTS)} prompts x "
-              f"{len(lora['rows']) // max(1, 3 * len(lora['ids'])) // len(LORA_PROMPTS)} images each; every "
+              f"{len(lora['rows']) // max(1, len(lora.get('conditions', [1, 2, 3])) * len(lora['ids'])) // len(LORA_PROMPTS)} images each; every "
               f"image is scored against up to {lora['n_held']} held-out photos (mean cosine).", "",
               "| trained on | images | face found | mean cos to held-out | same person |", "|---|---|---|---|---|"]
         for t in Lr["total"]:

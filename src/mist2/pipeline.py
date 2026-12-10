@@ -66,13 +66,20 @@ class ProtectResult:
 def protect(img_bgr: np.ndarray, embed_key: bytes, owner_priv, reg: Registry,
             vae=None, cloak_eps: float | None = 4 / 255.0, cloak_steps: int = 60,
             fmt: str = "png", min_psnr: float = 34.0, original_bytes: bytes | None = None,
-            note: str = "") -> ProtectResult:
+            note: str = "", cloaker=None) -> ProtectResult:
+    """cloaker: optional callable img -> CloakResult used instead of the encoder cloak,
+    e.g. `cloak_sd.PipelineCloaker` (stronger, JPEG/resize-robust, much slower)."""
     from . import cloak as C
     warnings, cloak_info, base = [], None, img_bgr
-    if vae is not None and cloak_eps:
+    if cloaker is not None and cloak_eps:
+        cr = cloaker(img_bgr, eps=cloak_eps, steps=cloak_steps)
+        base = cr.image
+        cloak_info = {"method": "pipeline-eot", "eps_255": cloak_eps * 255, "linf": cr.linf,
+                      "psnr": cr.psnr, "loss_start": cr.loss_start, "loss_end": cr.loss_end}
+    elif vae is not None and cloak_eps:
         cr = C.cloak(img_bgr, vae, eps=cloak_eps, steps=cloak_steps)
         base = cr.image
-        cloak_info = {"eps_255": cloak_eps * 255, "linf": cr.linf, "psnr": cr.psnr,
+        cloak_info = {"method": "encoder", "eps_255": cloak_eps * 255, "linf": cr.linf, "psnr": cr.psnr,
                       "loss_start": cr.loss_start, "loss_end": cr.loss_end}
     elif vae is None:
         warnings.append("no VAE supplied: image is watermarked but NOT cloaked against AI")

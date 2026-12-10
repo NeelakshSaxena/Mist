@@ -3,6 +3,9 @@
     modal run scripts/modal_face_eval.py                       # img2img (30 people) + LoRA (3 people)
     modal run scripts/modal_face_eval.py --lora-ids 0          # img2img only
     modal run scripts/modal_face_eval.py --i2i-ids 8 --lora-ids 1 --lora-steps 200   # quick check
+    # new pipeline cloak vs current cloak, with JPEG and resize, 5 img2img containers + 1 per LoRA identity
+    modal run scripts/modal_face_eval.py --conditions all --shards 5 \
+        --lora-conditions "clean mist mist_jpeg75 mistx mistx_jpeg75" --tag pipeline-cloak
 
 Same image recipe and HF cache volume as scripts/modal_eval.py, plus InsightFace (ArcFace)
 and peft. The two tests run in parallel on two L4s. Only numbers come back: the face photos
@@ -69,49 +72,73 @@ def prepare() -> dict:
             "with_12+": sum(len(v) >= 12 for v in people.values())}
 
 
-@app.function(gpu=GPU, timeout=3600, volumes={"/cache": cache})
-def run_img2img(n_ids: int, strengths: list, cloak_steps: int) -> dict:
+@app.function(gpu=GPU, timeout=7200, volumes={"/cache": cache})
+def run_img2img(n_ids: int, strengths: list, cloak_steps: int, conditions: list, shard: list,
+                new_cloak_steps: int) -> dict:
     _env()
     cache.reload()
     from scripts import eval_face_recreation as E
-    return E.img2img_test(E.load_lfw("/cache/lfw"), n_ids, tuple(strengths), cloak_steps)
+    return E.img2img_test(E.load_lfw("/cache/lfw"), n_ids, tuple(strengths), cloak_steps,
+                          conditions=tuple(conditions), shard=tuple(shard), new_cloak_steps=new_cloak_steps)
 
 
-@app.function(gpu=GPU, timeout=3600, volumes={"/cache": cache})
-def run_lora(n_ids: int, steps: int, cloak_steps: int, exclude: list) -> dict:
+@app.function(gpu=GPU, timeout=7200, volumes={"/cache": cache})
+def run_lora(n_ids: int, steps: int, cloak_steps: int, exclude: list, conditions: list, only: list,
+             new_cloak_steps: int) -> dict:
     _env()
     cache.reload()
     from scripts import eval_face_recreation as E
     return E.lora_test(E.load_lfw("/cache/lfw"), n_ids, steps=steps, cloak_steps=cloak_steps,
-                       exclude=tuple(exclude))
+                       exclude=tuple(exclude), conditions=tuple(conditions), only=list(only),
+                       new_cloak_steps=new_cloak_steps)
 
 
 @app.local_entrypoint()
 def main(i2i_ids: int = 30, strengths: str = "0.3 0.5 0.7", lora_ids: int = 3, lora_steps: int = 400,
-         cloak_steps: int = 100, out: str = "docs/results", note: str = ""):
+         cloak_steps: int = 100, out: str = "docs/results", note: str = "",
+         conditions: str = "base", lora_conditions: str = "clean mist mist_jpeg75",
+         shards: int = 1, new_cloak_steps: int = 100, tag: str = ""):
+    """conditions: "base" (the four of the 2026-12-10 run), "all", or a space-separated list from
+    eval_face_recreation.COND_ORDER. shards: img2img containers in parallel (LoRA uses one per
+    identity when shards > 1). tag: suffix for the report file name."""
     import sys
     sys.path.insert(0, str(REPO))
     from scripts import eval_face_recreation as E
 
+    conds = (E.BASE_CONDS if conditions == "base" else E.COND_ORDER if conditions == "all"
+             else conditions.split())
+    lconds = lora_conditions.split()
     print("prepare:", prepare.remote(), flush=True)
-    jobs = {}
+    i2i_jobs, lora_jobs = [], []
     if i2i_ids:
-        jobs["i2i"] = run_img2img.spawn(i2i_ids, [float(s) for s in strengths.split()], cloak_steps)
+        n = max(1, min(shards, i2i_ids))
+        i2i_jobs = [run_img2img.spawn(i2i_ids, [float(s) for s in strengths.split()], cloak_steps, conds,
+                                      [i, n], new_cloak_steps) for i in range(n)]
     if lora_ids:
         # LoRA identities are drawn independently; overlap with the img2img set doesn't matter
-        jobs["lora"] = run_lora.spawn(lora_ids, lora_steps, cloak_steps, [])
-    res = {k: j.get() for k, j in jobs.items()}
-    i2i, lora = res.get("i2i"), res.get("lora")
+        groups = [[i] for i in range(lora_ids)] if shards > 1 else [list(range(lora_ids))]
+        lora_jobs = [run_lora.spawn(lora_ids, lora_steps, cloak_steps, [], lconds, g, new_cloak_steps)
+                     for g in groups]
+    i2i = E.merge_img2img([j.get() for j in i2i_jobs]) if i2i_jobs else None
+    lora = E.merge_lora([j.get() for j in lora_jobs]) if lora_jobs else None
+    res = {k: v for k, v in (("i2i", i2i), ("lora", lora)) if v}
 
     S = E.summarise(i2i, lora)
     secs = {k: round(v["seconds"]) for k, v in res.items()}
     gpu_s = sum(secs.values())
-    cost = (f"GPU time: {', '.join(f'{k} {v / 60:.1f} min' for k, v in secs.items())} "
-            f"(model loading excluded), about ${gpu_s / 3600 * L4_USD_PER_HOUR:.2f} at Modal's L4 list "
-            f"price of ${L4_USD_PER_HOUR:.2f}/h, paid from free monthly credit.")
+    newc = sum(v.get("new_cloak_seconds", 0) for v in res.values())
+    newn = sum(v.get("new_cloak_images", 0) for v in res.values())
+    cost = (f"GPU time: {', '.join(f'{k} {v / 60:.1f} min' for k, v in secs.items())} across "
+            f"{len(i2i_jobs) + len(lora_jobs)} L4 containers, including model loading inside them "
+            f"(container start-up and image build excluded), about ${gpu_s / 3600 * L4_USD_PER_HOUR:.2f} "
+            f"at Modal's L4 list price of ${L4_USD_PER_HOUR:.2f}/h, paid from free monthly credit.")
+    if newn:
+        cost += (f" The new cloak took {newc / newn:.0f} s per photo ({newn} photos, {newc / 60:.1f} min of "
+                 f"that total).")
     date = dt.datetime.utcnow().strftime("%Y-%m-%d")
     meta = {"gpu": (i2i or lora or {}).get("gpu", "?"), "date": dt.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"),
-            "cost": cost, "note": note}
+            "cost": cost, "note": note, "new_cloak_steps": new_cloak_steps, "gpu_seconds": gpu_s,
+            "usd_estimate": round(gpu_s / 3600 * L4_USD_PER_HOUR, 2)}
     md = E.report_md(S, i2i, lora, meta)
 
     # identities are anonymised in what we keep: LFW names are public, but nothing needs them
@@ -127,7 +154,7 @@ def main(i2i_ids: int = 30, strengths: str = "0.3 0.5 0.7", lora_ids: int = 3, l
         for r in S["lora"]["per_identity"] + S["lora"]["train_info"]:
             r["id"] = m[r["id"]]
     os.makedirs(out, exist_ok=True)
-    pathlib.Path(out, f"{date}-face-recreation.md").write_text(md, encoding="utf-8")
-    pathlib.Path(out, f"{date}-face-recreation.json").write_text(json.dumps(keep, indent=1, default=float),
-                                                                encoding="utf-8")
+    stem = f"{date}-face-recreation" + (f"-{tag}" if tag else "")
+    pathlib.Path(out, f"{stem}.md").write_text(md, encoding="utf-8")
+    pathlib.Path(out, f"{stem}.json").write_text(json.dumps(keep, indent=1, default=float), encoding="utf-8")
     print(md)
