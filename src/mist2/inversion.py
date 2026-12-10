@@ -20,9 +20,12 @@ registry of about 500 photos; re-measure (scripts/modal_lineage_sdxl.py) for one
 larger or much smaller.  This is evidence, not proof.
 
 Needs torch + diffusers + transformers (imported lazily).  Runs on a CUDA GPU, Apple MPS or
-the CPU.  Memory: SD 1.5 route about 3 GB, plus about 6 GB with SDXL (fp16 UNet, fp32 VAE).
-SDXL is on by default only with a CUDA GPU of at least 10 GB; elsewhere it is off unless
-asked for, and if its weights cannot be loaded the index falls back to SD 1.5 only.
+the CPU.  Weights: about 2 GB for SD 1.5, plus about 7 GB for SDXL (fp16 UNet, fp32 VAE, the
+two text encoders only while loading).  SDXL is on by default only with a CUDA GPU of at least
+12 GB; elsewhere it is off unless asked for, and if its weights cannot be loaded the index falls
+back to SD 1.5 only.  Measured (docs/results/2026-12-10-inversion-check.md): an L4 GPU traces
+one image in about 5 s with SDXL; 8 CPU threads take about 70 s with SD 1.5 only and about
+200 s with SDXL.
 
 Images are centre-cropped to a square and resized to 512 x 512 on both sides (the tests
 used square 512 x 512 photos).  Each registered photo stores about 0.5 MB of features
@@ -50,7 +53,7 @@ SD_LEVELS = (481, 681, 881)
 SD_GRID = tuple(range(1, 882, 40))        # the 25-step PNDM grid img2img uses
 XL_LEVELS = (499, 699, 899)
 XL_GRID = tuple(range(19, 900, 40))
-SDXL_MIN_GPU_GB = 10
+SDXL_MIN_GPU_GB = 12
 # Cut-offs: highest margin any calibration query on unrelated photos reached (500-photo registry).
 THRESHOLD_SD15 = 1.967    # heavy-edit test, 1,000 calibration queries (results/2026-12-10-ai-lineage-heavy-full)
 THRESHOLD_SDXL = 3.052    # SDXL test, 600 calibration queries (results/2026-12-10-ai-lineage-sdxl)
@@ -208,6 +211,7 @@ class _Models:
     def latents(self, which, imgs, batch=8):
         t = self.torch
         m = self.sd if which == "sd" else self.xl
+        batch = batch if which == "sd" else min(batch, 4)    # the fp32 SDXL VAE is memory hungry
         dtype = self.dtype if which == "sd" else t.float32
         out = []
         with t.inference_mode():
@@ -255,7 +259,7 @@ class InversionIndex:
     """Registered photos' colour layout and diffusion latents over Mist's 8 views, kept in the
     registry's SQLite file, and the inversion search used by `lineage.trace(inversion=...)`.
 
-    sdxl: None = on with a CUDA GPU of >= 10 GB, otherwise off; True = always (error if the
+    sdxl: None = on with a CUDA GPU of >= 12 GB, otherwise off; True = always (error if the
     weights fail to load); False = SD 1.5 only.  If SDXL is on but some indexed photos have no
     SDXL features (indexed while it was off), the search uses SD 1.5 only until they are re-added.
     """

@@ -177,9 +177,32 @@ t = lineage.trace(cv2.imread("found_somewhere.jpg"), embed_key, reg)
 To use the cloak: `pip install torch diffusers` and add `--cloak`
 (GPU recommended; the first run downloads the `stabilityai/sd-vae-ft-mse` VAE).
 
-Run the tests with `python -m pytest tests/test_mist2.py tests/test_lineage.py tests/test_cloak_eot.py`
+Run the tests with `python -m pytest tests/test_mist2.py tests/test_lineage.py tests/test_inversion.py tests/test_cloak_eot.py`
 and the watermark benchmark with `python -m scripts.bench_v2`. The AI lineage evaluation needs a GPU:
 `scripts/modal_lineage_eval.py` runs it on Modal (about $0.40 and 30 minutes on an L4).
+
+### Running the inversion route on your own machine
+
+The inversion route in `trace()` is optional and everything else in Mist runs without it. It needs
+`pip install torch diffusers transformers accelerate`, and the first run downloads the model weights
+from Hugging Face. Measured on Modal ([report](docs/results/2026-12-10-inversion-check.md)):
+
+| Your machine | What runs | Index one photo | Trace one image |
+|---|---|---|---|
+| NVIDIA GPU, 12 GB or more | SD 1.5 + SDXL (on by default) | about 1.3 s | about 5 s |
+| NVIDIA GPU, 4 to 12 GB | SD 1.5 only (SDXL off by default) | under 1 s (estimate) | about 2 s (estimate) |
+| CPU only, 8 threads, 8 GB RAM free | SD 1.5 only (default) | about 19 s | about 70 s |
+| CPU only, 16 GB RAM free | SD 1.5 + SDXL (`sdxl=True`) | about 40 s | about 200 s |
+| Apple Silicon (MPS) | SD 1.5 only by default | not measured | not measured |
+
+- Downloads: about 2 GB for SD 1.5 and about 7 GB more for SDXL.
+- Indexing is a one-time cost per registered photo: 500 photos took 11 minutes on an L4 GPU and
+  would take about 2.6 hours on an 8-thread CPU (5.5 hours with SDXL). The features take about
+  1 MB per photo in the registry file.
+- `InversionIndex(reg, sdxl=True)` forces SDXL on, `sdxl=False` keeps it off. If SDXL is on by
+  default but its weights fail to load, Mist warns and carries on with SD 1.5 only.
+- A trace runs this route only when the stamp and the fingerprints found nothing, so most traces
+  cost nothing extra.
 
 ---
 
@@ -321,7 +344,7 @@ It runs only when no stamp and no fingerprint matched, so ordinary traces stay f
 
 ```python
 from src.mist2 import inversion
-inv = inversion.InversionIndex(reg)          # SDXL on only with a CUDA GPU of 10 GB or more
+inv = inversion.InversionIndex(reg)          # SDXL on only with a CUDA GPU of 12 GB or more
 inv.add([image_id], [photo_bgr])             # once per registered photo, stored in the registry
 t = lineage.trace(found_bgr, embed_key, reg, inversion=inv)
 print(t.found, t.source_id, t.method)        # e.g. True 42 inversion(sd15+sdxl)
