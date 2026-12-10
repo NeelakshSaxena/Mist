@@ -1,0 +1,59 @@
+name: Mist lineage through SDXL inversion (Modal GPU)
+
+# Runs scripts/modal_lineage_sdxl.py: does DDIM inversion through SDXL (Turbo and 1.0 base UNets)
+# let Mist trace heavy SDXL edits the way SD 1.5 inversion traces SD 1.5 edits?
+#   smoke (default): 4 sources, 16 negatives, 3 containers; checks the code end to end.
+#   full  (commit message contains "[phase:full]"): 60 sources, 1,200 unrelated photos, 10 L4
+#         containers. Commits the report back.
+# Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
+on:
+  push:
+    branches: [lineage/closed-models]
+    paths: [scripts/modal_lineage_sdxl.py, scripts/eval_lineage_sdxl.py,
+            .github/workflows/mist-lineage-sdxl-modal.yml]
+
+permissions:
+  contents: write   # commits the report back to this branch
+
+concurrency:
+  group: mist-ai-eval-modal
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      PHASE: ${{ contains(github.event.head_commit.message, '[phase:full]') && 'full' || 'smoke' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Modal secrets
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET first."
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q modal "numpy<2.1" opencv-python-headless scipy pillow   # report + figure built locally
+      - name: Run on Modal
+        run: |
+          echo "phase: $PHASE"
+          modal run scripts/modal_lineage_sdxl.py --phase "$PHASE" \
+            --note "GitHub Actions run ${GITHUB_RUN_ID}, commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}."
+      - name: Job summary
+        if: always()
+        run: cat docs/results/*-ai-lineage-sdxl.md modal_out/sdxl-smoke.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Commit report to this branch
+        if: env.PHASE == 'full'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/results/*-ai-lineage-sdxl.*
+          git diff --cached --quiet && exit 0
+          git commit -m "results: lineage through SDXL inversion (run on Modal) [skip ci]"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
