@@ -2,7 +2,7 @@ name: Mist face-recreation test (Modal GPU)
 
 # Runs scripts/modal_face_eval.py: does Mist's cloak stop an AI from recreating a recognisable
 # face? img2img on LFW faces scored with ArcFace, plus a small LoRA personalisation test.
-# Two L4s in parallel, about 30-40 min. Writes docs/results/<date>-face-recreation.{md,json}
+# Several L4s in parallel (--shards), about 40 min. Writes docs/results/<date>-face-recreation.{md,json}
 # and, on any branch other than main, commits them back to that branch.
 # Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
 on:
@@ -48,7 +48,7 @@ jobs:
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      # defaults for a push: the full new-cloak comparison (about $2.50 of L4 credit, ~1.5 h)
+      # defaults for a push: the full new-cloak comparison (about $2.40 of L4 credit: ~3 GPU-hours over 8 L4s, ~40 min wall time)
       I2I_IDS: ${{ inputs.i2i_ids || '30' }}
       LORA_IDS: ${{ inputs.lora_ids || '3' }}
       STRENGTHS: ${{ inputs.strengths || '0.3 0.5 0.7' }}

@@ -2,6 +2,42 @@
 
 > GitHub Actions run 48483318238, commit 62ece66 on cloak/pipeline-eot.
 
+## What this means
+
+**Question:** does a cloak aimed at the whole Stable Diffusion img2img pipeline, and trained to
+survive JPEG saves and resizing, protect faces better than Mist's current encoder cloak?
+
+**Short answer: barely.** At the same visual budget (eps 4/255, cloak PSNR 42.3 dB vs 42.9 dB) it
+holds a little more of its effect after JPEG, but it starts weaker, so the net gain is about 0.01
+ArcFace cosine. It is not worth its cost as the default.
+
+- **Medium edits (img2img 0.5), after one JPEG-75 save:** 40% of outputs still the same person with
+  the new cloak vs 43% with the current one (unprotected: 63%). Paired cosine difference −0.011
+  (95% CI −0.020 to −0.003): real, but small next to the cloak's own effect of about −0.10.
+- **Same edit, no JPEG:** the new cloak is slightly *weaker* (40% vs 30% same person, cosine +0.011,
+  CI −0.003 to +0.025). It keeps about 74% of its cosine effect through JPEG against 56% for the
+  current cloak, but that is a larger share of a smaller effect.
+- **After resizing to 0.6x and back:** a tie (43% vs 43%, cosine −0.007, CI −0.016 to +0.002).
+- **Light (0.3) and heavy (0.7) edits:** no difference that changes anything; at 0.3 the person
+  survives with either cloak, at 0.7 SD loses the person on its own.
+- **LoRA (3 people):** new cloak 50% (54% after JPEG) vs current 42% (46%), unprotected 58%. Three
+  people is too few to call, but nothing here favours the new cloak.
+- **Cost:** 99 s of L4 time per 512 px photo, against a few seconds for the current cloak.
+
+**How it was tuned.** Three short trials at strength 0.5 came before this run, on 4 then 8 people
+(`*-pilot*.md` next to this file): a PhotoGuard-style target loss (weaker than the current cloak),
+then momentum plus encoder loss on the clean and purified copy (a tie), then a coarse, low-frequency
+target texture (slightly better after JPEG and resizing). This run uses the third version.
+
+**Limits.** 30 people for img2img, 3 for LoRA, one prompt, one recogniser. The new cloak is white-box on
+SD 1.5's UNet (empty prompt, not the test prompt); other models are untested. The current-cloak rows
+were re-run here and differ from the 2026-12-10 baseline by up to 10 points in same-person rate
+(30% vs 23% at 0.5; 43% vs 53% after JPEG), because the watermark key is random per run and GPU
+generation is not bit-exact. Read differences under about 10 points between separate runs as noise;
+the paired columns above are within one run.
+
+## Setup
+
 - GPU: NVIDIA L4 | generated: 2026-12-10 06:20 UTC
 - faces: LFW funneled, central 160 px crop upscaled to 512 px | identity model: InsightFace buffalo_l (ArcFace)
 - edit model: `stable-diffusion-v1-5/stable-diffusion-v1-5`, prompt "a portrait photo of a person", 30 steps, CFG 7.5, same seed for every condition

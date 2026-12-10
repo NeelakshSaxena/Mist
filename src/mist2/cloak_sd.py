@@ -34,6 +34,15 @@ photo *after* it has been saved as JPEG or resized, averaged over noise and
 strength. The loss is taken in latent space (not on decoded pixels), which
 skips back-propagating through the VAE decoder and roughly halves the cost.
 
+Measured result (face-recreation test, 30 LFW faces, Dec 2026)
+---------------------------------------------------------------
+At SD img2img strength 0.5 after one JPEG-75 save: 40% of outputs still the
+same person vs 43% with `cloak.py` (unprotected 63%), paired ArcFace cosine
+-0.011 (95% CI -0.020..-0.003). Without JPEG it is slightly weaker than
+`cloak.py`; after a 0.6x resize it ties. See
+docs/results/2026-12-10-face-recreation-pipeline-cloak.md. So: a small,
+real gain in robustness, not a different class of protection.
+
 Honest limits
 -------------
 * It is white-box on SD 1.5 (encoder and UNet). The attack prompt is empty and
