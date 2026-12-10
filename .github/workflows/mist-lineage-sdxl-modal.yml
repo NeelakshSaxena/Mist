@@ -4,7 +4,7 @@ name: Mist lineage through SDXL inversion (Modal GPU)
 # let Mist trace heavy SDXL edits the way SD 1.5 inversion traces SD 1.5 edits?
 #   smoke (default): 4 sources, 16 negatives, 3 containers; checks the code end to end.
 #   full  (commit message contains "[phase:full]"): 60 sources, 1,200 unrelated photos, 10 L4
-#         containers. Commits the report back.
+#         containers, about 4.2 GPU-hours from the smoke timing (~$3.3). Commits the report back.
 # Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
 on:
   push:
