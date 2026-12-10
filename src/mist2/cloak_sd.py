@@ -58,6 +58,17 @@ from .cloak import (DEFAULT_EPS, CloakResult, _to_tensor, default_target, diff_j
 SD_MODEL = "stable-diffusion-v1-5/stable-diffusion-v1-5"
 
 
+def coarse_target(h: int, w: int) -> np.ndarray:
+    """Low-frequency high-contrast texture (BGR uint8). Pulling the latent towards a coarse
+    pattern needs a coarse (low-frequency) perturbation, which JPEG and resizing keep, where the
+    fine checkerboard of `cloak.default_target` needs fine detail that they remove."""
+    yy, xx = np.mgrid[0:h, 0:w]
+    a = ((xx // 64 + yy // 64) % 2) * 255
+    b = ((yy // 40) % 2) * 255
+    c = (((xx + yy) // 56) % 2) * 255
+    return np.stack([a, b, c], axis=-1).astype(np.uint8)
+
+
 def purify_eot(x, rng):
     """One random differentiable purification for EOT; returns (tensor, name)."""
     import torch
@@ -145,8 +156,8 @@ class PipelineCloaker:
 
     def cloak(self, img_bgr: np.ndarray, eps: float = DEFAULT_EPS, steps: int = 100,
               k: int = 4, strengths=(0.35, 0.65), enc_weight: float = 1.0, momentum: float = 0.9,
-              target_bgr: np.ndarray | None = None, max_side: int = 512, seed: int = 0,
-              eot: bool = True) -> CloakResult:
+              target_bgr: np.ndarray | None = None, target: str = "coarse", max_side: int = 512,
+              seed: int = 0, eot: bool = True) -> CloakResult:
         """Return a cloaked copy of `img_bgr` (uint8 BGR, same size)."""
         torch = self.torch
         tstart = time.time()
@@ -160,7 +171,8 @@ class PipelineCloaker:
         h, w = work.shape[:2]
         x0 = _to_tensor(work, self.device)
         mask = torch.from_numpy(texture_mask(work))[None, None].to(self.device)
-        tgt = target_bgr if target_bgr is not None else default_target(h, w)
+        tgt = target_bgr if target_bgr is not None else (coarse_target(h, w) if target == "coarse"
+                                                          else default_target(h, w))
         tgt = cv2.resize(tgt, (w, h), interpolation=cv2.INTER_NEAREST)
         with torch.no_grad():
             z_t = self._encode(_to_tensor(tgt, self.device))

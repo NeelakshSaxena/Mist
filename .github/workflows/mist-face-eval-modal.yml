@@ -55,7 +55,7 @@ jobs:
       CONDITIONS: ${{ inputs.conditions || 'all' }}
       LORA_CONDITIONS: ${{ inputs.lora_conditions || 'clean mist mist_jpeg75 mistx mistx_jpeg75' }}
       SHARDS: ${{ inputs.shards || '4' }}
-      TAG: ${{ inputs.tag || 'pipeline-cloak-pilot2' }}
+      TAG: ${{ inputs.tag || 'pipeline-cloak-pilot3' }}
     steps:
       - uses: actions/checkout@v4
       - name: Check Modal secrets
