@@ -69,8 +69,24 @@ and verified by watermark in 64-100% of cases.
 The SD 1.5 effect repeats the earlier 30-person test (−47 pts then; the intervals overlap).
 It carries over to SD-Turbo, at a smaller size. **SDXL-Turbo tells us nothing yet:** at
 strength 0.5 it loses the person from unprotected photos by itself (10%), so there is no
-recognition left for the cloak to remove. A second run at lower strengths
-(`.github/arena-run.env`) asks the question where SDXL-Turbo still keeps the face.
+recognition left for the cloak to remove.
+
+**Second run, lower strengths** ([`2026-12-10-arena-transfer-lowstrength.md`](results/2026-12-10-arena-transfer-lowstrength.md),
+same 60 people, same cloaks):
+
+| model | strength | unprotected: same person | Mist: change | Mist then JPEG-75: change |
+|---|---|---|---|---|
+| SDXL-Turbo | 0.2 | 88% | −12 pts [−20, −5] | −12 pts [−22, −3] |
+| SDXL-Turbo | 0.3 | 67% | −12 pts [−22, −3] | −10 pts [−20, +0] |
+| SDXL-Turbo | 0.4 | 33% | −10 pts [−22, +0] | −8 pts [−18, +2] |
+| SD-Turbo | 0.3 | 98% | −13 pts [−22, −5] | +0 pts [+0, +0] |
+| SD-Turbo | 0.4 | 83% | −20 pts [−30, −10] | −5 pts [−12, +0] |
+
+Where SDXL-Turbo still keeps the face, the cloak does reach it, but weakly: about
+10-12 points, with intervals that touch zero from strength 0.3 up and after JPEG. Against
+SD-Turbo, one JPEG-75 re-save removes most or all of the effect at these strengths.
+Read together: the cloak is a measurable but small and fragile effect on models it was
+not optimised for, and it should not be described as protection against them.
 
 ## Also in this branch
 
