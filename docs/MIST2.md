@@ -321,6 +321,44 @@ CLIP, DINOv2 and a DINOv2 patch grid stayed weak. So: a strong white-box route f
 weights we hold, not a general answer; 0.9 without the model is out of reach. Reports:
 [pilot](results/2026-12-10-ai-lineage-heavy-pilot.md), [test](results/2026-12-10-ai-lineage-heavy-full.md).
 
+**SDXL inversion (10 Dec 2026, PR #11, not merged).** The same recipe through SDXL's own VAE and UNet
+(SDXL 1.0 base and SDXL-Turbo, t = 499 / 699 / 899), taking per photo the better of SD 1.5 and SDXL
+after standardising (`family_max_b`, named before the run). Held-out half, 180 queries per column:
+SDXL-Turbo at 0.7 24 → 83 linked, at 0.9 still 0; SD 1.5 at 0.9 121 → 111; 0 false links in 1,800.
+[Report](results/2026-12-10-ai-lineage-sdxl.md).
+
+**Closed models (10 Dec 2026, PR #11, not merged).** No evidence that ChatGPT's or Nano Banana's C2PA
+records name the uploaded photo; rebuilding the original with open tools (InstructPix2Pix "undo",
+caption + depth ControlNet) linked 25 of 1,440 and made the best fusion worse. With SDXL-Turbo as the
+closed stand-in, about 1 in 5 edits at 0.7 is traced. [CLOSED_MODELS.md](CLOSED_MODELS.md).
+
+## Other measurements on 10 Dec 2026
+
+Every test is listed with its size, proof and pull request in [results/README.md](results/README.md).
+
+**End to end (PR #10, not merged).** 100 fresh photos protected into 500- and 5,000-photo registries,
+copied 21 ways, traced with `trace()` on main. Everyday sharing, filters, mirror and centre crops:
+93–100% traced, nearly all proven. Missed every time: a phone screenshot inside app bars and a 25%
+corner crop; 5° rotation about half. SD 1.5 at 0.3 / 0.5 / 0.7: 94 / 73 / 11 linked of 100. Wrong
+matches on 4,000 unrelated queries: 1 (500 registered) and 2 (5,000), none by watermark. At 5,000
+photos `trace()` takes 3.3 s per image. [Report](results/2026-12-10-e2e.md).
+
+*Why it lost the heavy edits the heavy-edit test traced:* `trace()` has only the stamp and pHash; the
+inversion tracer is not wired in. pHash alone gives 11–15% at SD 1.5 0.7 in all three tests, so the
+results agree.
+
+**The cloak on faces (PR #5, not merged).** 30 LFW people, SD 1.5 img2img, ArcFace against another
+photo of the same person (same-person threshold at 1% false match). Still the same person at 0.3 / 0.5
+/ 0.7: unprotected 100 / 70 / 7%, cloaked 97 / 23 / 3%, cloaked then JPEG-75 97 / 53 / 0%. The only
+real effect is at 0.5 (−47 points, CI −63 to −30), and one JPEG save leaves about a third (−17, CI
+−33 to 0). LoRA on 3 people: 62 / 42 / 54%, too small to call. [Report](results/2026-12-10-face-recreation.md).
+
+**Stronger cloak (PR #6, not merged).** `cloak_sd.PipelineCloaker`: PhotoGuard-style attack on the
+whole SD 1.5 img2img pipeline with expectation over JPEG, resize and noise, same ε = 4/255. After
+JPEG at 0.5: 40% same person vs 43% for the encoder cloak (cosine −0.011, CI −0.020 to −0.003);
+without JPEG weaker (40% vs 30%); 99 s per photo. Kept as an experiment.
+[Report](results/2026-12-10-face-recreation-pipeline-cloak.md).
+
 # How to proceed
 
 Ordered by what unblocks the most. Each step has an exit criterion so you know when to move on.
@@ -338,7 +376,9 @@ ensemble of encoders (SD 1.5 + SDXL VAE), then a UNet-level loss (PhotoGuard "co
 + SDS) if the encoder-only attack is not enough. Add a LoRA/DreamBooth test: fine-tune on 15–20
 cloaked images and compare generations with a fine-tune on clean ones — the real "training protection" test.
 *Exit:* disruption and purification criteria pass on SD 1.5 **and** SDXL, or you consciously
-downgrade the claim.
+downgrade the claim. *10 Dec 2026: the face test (30 people) and the UNet-level pipeline cloak both
+fail the purification criterion on SD 1.5 (about a third of the effect survives one JPEG save); the
+claim stays downgraded.*
 
 **Step 3 — Harden the watermark against AI edits (≈ 1–2 weeks).**
 Benchmark `mist2.watermark` against img2img strengths 0.1–0.5 with the same script. If it falls below
@@ -358,7 +398,8 @@ on a few thousand distractor images.
 15 tests, and a 60-photo Modal evaluation. False-link rate on 2,000 fresh photos measured with the
 heavy-edit test (about 1 in 1,000 queries), and for the pHash default in `trace()` on its own (25 bits,
 2 false links in 4,000 queries).
-Still open: (a) optionally an inversion route in `trace()` per open model (SD 1.5 measured); (b) write a C2PA
+Still open: (a) optionally an inversion route in `trace()` per open model (SD 1.5 and SDXL measured,
+neither wired in); (b) write a C2PA
 manifest with the source as an ingredient beside the stamp; (c) a lineage CLI command.
 *Exit:* a false-link rate measured on unseen negatives, with the numbers in this doc.
 
