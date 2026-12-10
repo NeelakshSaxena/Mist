@@ -1,0 +1,114 @@
+[
+ {
+  "photo": "coffee",
+  "edit": [
+   "sdxl-turbo",
+   0.7,
+   "oil"
+  ],
+  "caption": "a painting of a bowl of lemons on a plate",
+  "rank": {
+   "chosen": 1,
+   "adopt": 1,
+   "phash": 1
+  }
+ },
+ {
+  "photo": "chelsea",
+  "edit": [
+   "sdxl-turbo",
+   0.7,
+   "oil"
+  ],
+  "caption": "a painting of a garden with flowers and trees",
+  "rank": {
+   "chosen": 172,
+   "adopt": 171,
+   "phash": 196
+  }
+ },
+ {
+  "photo": "rocket",
+  "edit": [
+   "sdxl-turbo",
+   0.7,
+   "oil"
+  ],
+  "caption": "a painting of a city with a tower",
+  "rank": {
+   "chosen": 4,
+   "adopt": 7,
+   "phash": 3
+  }
+ },
+ {
+  "photo": "astronaut",
+  "edit": [
+   "sdxl-turbo",
+   0.7,
+   "oil"
+  ],
+  "caption": "a painting of a woman sitting on a chair with flowers",
+  "rank": {
+   "chosen": 1,
+   "adopt": 1,
+   "phash": 1
+  }
+ },
+ {
+  "photo": "coffee",
+  "edit": [
+   "sd-turbo",
+   0.9,
+   "oil"
+  ],
+  "caption": "a painting of a street with trees and buildings",
+  "rank": {
+   "chosen": 1,
+   "adopt": 1,
+   "phash": 9
+  }
+ },
+ {
+  "photo": "chelsea",
+  "edit": [
+   "sd-turbo",
+   0.9,
+   "oil"
+  ],
+  "caption": "a painting of a park with trees and water",
+  "rank": {
+   "chosen": 1,
+   "adopt": 1,
+   "phash": 448
+  }
+ },
+ {
+  "photo": "rocket",
+  "edit": [
+   "sd-turbo",
+   0.9,
+   "oil"
+  ],
+  "caption": "a painting of a person walking in the park",
+  "rank": {
+   "chosen": 1,
+   "adopt": 1,
+   "phash": 228
+  }
+ },
+ {
+  "photo": "astronaut",
+  "edit": [
+   "sd-turbo",
+   0.9,
+   "oil"
+  ],
+  "caption": "a painting of a street scene in paris",
+  "rank": {
+   "chosen": 1,
+   "adopt": 1,
+   "phash": 16
+  }
+ }
+]
