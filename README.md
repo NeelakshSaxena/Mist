@@ -250,6 +250,21 @@ Eight images is a smoke test; differences of a few points are noise.
 | Does that survive one JPEG-75 re-save? | Barely. About half the effect remains (46–53%). A light blur or 0.5× resize leaves 20–30%. |
 | Is the cloak invisible? | Not by our bar. PSNR 38 dB is fine, but SSIM 0.95 misses the 0.96 target. |
 
+### Can the cloak stop an AI recreating a person? (faces, 10 December 2026)
+
+30 people from LFW, SD 1.5 img2img, identity judged by ArcFace against a *different* photo of the
+same person. Full report: [face-recreation test](docs/results/2026-12-10-face-recreation.md).
+
+| img2img strength | Unprotected: still the same person | Mist | Mist, then JPEG-75 |
+|---|---|---|---|
+| 0.3 | 100% | 97% | 97% |
+| 0.5 | 70% | **23%** | 53% |
+| 0.7 | 7% | 3% | 0% |
+
+A small LoRA test (3 people) made a recognisable face in 62% of images from unprotected photos,
+42% from Mist photos and 54% from Mist photos saved once as JPEG: too small to count. So the cloak
+cuts recreation only for medium edits of an untouched file, and a JPEG save removes most of that.
+
 What this means: the cloak is a speed bump on clean files, not protection, and it actively hurts
 tracing because it pushes the AI output away from the registered fingerprint. That is why Mist
 now puts tracing first and leaves the cloak off unless you ask for it.
@@ -298,6 +313,7 @@ Reading the mark needs the secret embed key; the registry record is the public p
 | 3 Dec 2026 | **Mist v2** ([PR #1](https://github.com/NeelakshSaxena/Mist/pull/1)): 96-bit spread-spectrum watermark, signed registry, fingerprint finder with alignment, optional cloak, and the AI-protection evaluation. |
 | 4 Dec 2026 | First real Stable Diffusion results on a Modal GPU; purification-robust cloak ([PR #2](https://github.com/NeelakshSaxena/Mist/pull/2)); roadmap re-centred on tracing, AI lineage proposed ([PR #3](https://github.com/NeelakshSaxena/Mist/pull/3)). |
 | 5 Dec 2026 | This README, example figures and the scripts that make them. |
+| 10 Dec 2026 | Face-recreation test: ArcFace identity on 30 LFW faces after SD img2img, plus a small LoRA test. |
 
 ---
 
@@ -342,6 +358,8 @@ scripts/
   bench_v2.py               watermark benchmark
   eval_ai_protection.py     AI-protection evaluation (real SD or a dry run)
   modal_eval.py             the same evaluation on a Modal GPU
+  eval_face_recreation.py   face-recreation test (ArcFace identity after img2img / LoRA)
+  modal_face_eval.py        the face test on Modal GPUs
   make_doc_examples.py      README figures (CPU)
   modal_doc_examples.py     README AI figure (Modal GPU)
 tests/                test_mist2.py, test_cloak_eot.py (+ v1 tests)
@@ -369,7 +387,9 @@ public to read but not licensed for reuse.
 - *Falcon 9 launch with DSCOVR*: SpaceX, public domain.
 
 The SD 1.5 evaluation used Unsplash Lite photos under its research terms; those photos and their
-output grids are not redistributed here.
+output grids are not redistributed here. The face-recreation test uses Labeled Faces in the Wild
+(research use) and InsightFace `buffalo_l` (non-commercial research licence); no faces or
+generated images are stored.
 
 **Prior work this builds on.** PhotoGuard (Salman et al., 2023), Mist / anti-style-mimicry
 perturbations (Liang et al., 2023), work showing such perturbations can be purified (Hönig et
