@@ -113,3 +113,36 @@ a small, uncertain gain (13 more links on SDXL-Turbo 0.7, 2 more false links) an
 re-tested later on its own. The C2PA route needs one real edited file from each app to settle.
 
 Cost: about $3.50 of Modal credit (smoke run $0.21, full run $3.31, about 264 GPU-minutes on an L4).
+
+## 4. Open models with their own VAE: invert through SDXL too
+
+Rebuilding the original failed, but SDXL's weights are open, so its edits can be run backwards
+through SDXL itself, the way Mist already inverts through SD 1.5. `scripts/eval_lineage_sdxl.py`
+adds DDIM inversion through SDXL-Turbo's UNet and through the SDXL 1.0 base UNet, compared with
+the registry photos' SDXL latents. Same photos and seeds as the heavy test; SD 1.5 edits stay in
+as a control. Full tables: `docs/results/2026-12-10-ai-lineage-sdxl.md`.
+
+Test half (sources 30-59), 180 queries per column, linked with top-1 in brackets:
+
+| method | SD 1.5 0.7 | SD 1.5 0.9 | SDXL-Turbo 0.7 | SDXL-Turbo 0.9 | linked of 720 | false links of 1,800 |
+|---|---|---|---|---|---|---|
+| pHash | 43 (113) | 5 (23) | 6 (20) | 0 (0) | 54 | 11 |
+| `adopt` (SD 1.5 inversion only) | 177 (180) | 121 (173) | 24 (102) | 0 (21) | 322 | 1 |
+| `family_max_b` (named before the run) | 172 (180) | 111 (172) | 83 (157) | 0 (20) | 366 | 0 |
+| chosen on the dev half (`lab16 + inv + inv_hp + xlb_hp`) | 176 (179) | 129 (164) | 88 (137) | 0 (11) | 393 | 7 |
+
+`family_max_b` scores every candidate twice, once with `adopt` and once with the same recipe
+through the SDXL base UNet, and keeps the better of the two after standardising each.
+
+- SDXL inversion more than triples the SDXL-Turbo edits linked at strength 0.7 (24 to 83 of
+  180) with no false links in 1,800 test queries. On all 60 sources it is 31 to 172 of 360.
+- It costs a little on the heaviest SD 1.5 edits (121 to 111 of 180 at strength 0.9).
+- At strength 0.9 SDXL edits are still not traced: the right photo is on top in about 1 in 10,
+  never confidently enough to link.
+- The search's pick links more but with 7 false links, so `family_max_b` is the safer choice.
+- Single SDXL features are strong on their own (inversion to t = 899 through the base UNet puts
+  the right photo on top in 301 of 360 SDXL-Turbo 0.7 edits); combining them with SD 1.5 without
+  diluting either is the open problem.
+
+Cost: about $3.24 of Modal credit (smoke $0.22, full $3.02); SDXL inversion adds about 2
+GPU-seconds per query on an L4 and needs the SDXL UNet and VAE (about 5 GB) next to SD 1.5.
