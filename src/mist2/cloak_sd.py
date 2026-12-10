@@ -24,9 +24,10 @@ here:
 3. encodes T(x + d) with the SD VAE, noises the latent to a random img2img
    strength (0.35-0.65) with fresh noise, and runs a short DDIM chain
    (default 4 UNet steps, empty prompt, no CFG) down to a predicted clean latent,
-4. minimises the distance of that predicted latent - and, with a smaller
-   weight, of the encoder latent itself - to the latent of an unrelated
-   target texture.
+4. minimises the distance of that predicted latent - and of the encoder
+   latents of both the cloaked and the purified copy - to the latent of an
+   unrelated target texture. Gradients are averaged with momentum (MI-FGSM),
+   because each step sees a different purification, strength and noise draw.
 
 So the perturbation is optimised for what img2img actually produces from the
 photo *after* it has been saved as JPEG or resized, averaged over noise and
@@ -143,7 +144,7 @@ class PipelineCloaker:
         return self.cloak(img_bgr, **kw)
 
     def cloak(self, img_bgr: np.ndarray, eps: float = DEFAULT_EPS, steps: int = 100,
-              k: int = 4, strengths=(0.35, 0.65), enc_weight: float = 0.5,
+              k: int = 4, strengths=(0.35, 0.65), enc_weight: float = 1.0, momentum: float = 0.9,
               target_bgr: np.ndarray | None = None, max_side: int = 512, seed: int = 0,
               eot: bool = True) -> CloakResult:
         """Return a cloaked copy of `img_bgr` (uint8 BGR, same size)."""
@@ -166,18 +167,20 @@ class PipelineCloaker:
 
         rng = np.random.default_rng(seed)
         g = torch.Generator(self.device).manual_seed(seed)
-        alpha = eps / 8.0
+        alpha = eps / 6.0
         delta = torch.zeros_like(x0, requires_grad=True)
+        mom = torch.zeros_like(x0)
         norm = None
         first = last = float("nan")
         for i in range(steps):
             x = (x0 + delta * mask).clamp(0, 1)
             xp, _ = purify_eot(x, rng) if eot else (x, "none")
-            z = self._encode(xp)
+            zz = self._encode(torch.cat([x, xp], 0))          # clean and purified copy
+            z = zz[1:]
             st = float(rng.uniform(*strengths)) if len(strengths) == 2 else float(rng.choice(strengths))
             z0 = self._denoise(z * self.sf, st, k, g) / self.sf
             l_diff = ((z0 - z_t) ** 2).mean()
-            l_enc = ((z - z_t) ** 2).mean()
+            l_enc = ((zz - z_t) ** 2).mean()
             if norm is None:
                 norm = (float(l_diff.detach()) + 1e-8, float(l_enc.detach()) + 1e-8)
             loss = l_diff / norm[0] + enc_weight * l_enc / norm[1]
@@ -186,7 +189,9 @@ class PipelineCloaker:
             grad, = torch.autograd.grad(loss * 256.0, delta)   # scale: fp16 grads underflow
             if torch.isfinite(grad).all():
                 with torch.no_grad():
-                    delta -= alpha * grad.sign()
+                    # MI-FGSM momentum: averages the noisy EOT / diffusion-noise gradients
+                    mom.mul_(momentum).add_(grad / (grad.abs().mean() + 1e-12))
+                    delta -= alpha * mom.sign()
                     delta.clamp_(-eps, eps)
             last = float(loss.detach())
 
