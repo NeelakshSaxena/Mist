@@ -259,7 +259,24 @@ the copies. Bottom row: what Mist answers for each one, and which route found it
   and compared with every registered photo (the heavy-edit tracer from PR #8). Evidence, not proof,
   and **not in `trace()` yet**.
 
-LINEAGE_FIGURES
+![Coffee photo: stamped and unstamped AI copies at strength 0.3 to 0.9, and what Mist traced each one to](docs/assets/lineage/lineage_coffee.jpg)
+
+More: [cat](docs/assets/lineage/lineage_chelsea.jpg), [rocket](docs/assets/lineage/lineage_rocket.jpg),
+every score in [`lineage_examples.json`](docs/assets/lineage/lineage_examples.json). Across the three photos:
+
+| AI copy (JPEG 75) | coffee | cat | rocket |
+|---|---|---|---|
+| SD 1.5 0.5, stamped | proven | proven | proven |
+| SD 1.5 0.3, no stamp | pHash | pHash | pHash |
+| SD 1.5 0.5, no stamp | pHash | pHash | pHash |
+| SD 1.5 0.7, no stamp | pHash | pHash | pHash |
+| SD 1.5 0.9, no stamp | inversion only | inversion only | inversion only |
+| SDXL-Turbo 0.7, no stamp | not found (ranked 1st, below cut-off) | not found (ranked 1st, below cut-off) | not found |
+
+No copy was traced to the wrong photo. **These three photos are easier than average:** pHash traced
+all three at strength 0.7, where on 360 measured copies it traces about 15% (see the lineage chart in Results). Read the
+figures as a picture of how each route works, and the [Results](#results) for how often it works.
+Rendered on one Modal L4 in 11 minutes (about $0.15).
 
 ### Closed models: guessing the original does not help
 

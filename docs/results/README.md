@@ -55,6 +55,16 @@ Smaller differences in setup (prompt: the end-to-end test used only "a high qual
 the heavy test also an oil-painting prompt; shared as JPEG 75 only vs three ways) move numbers by a
 few points, not by this much.
 
+## Example figures
+
+Pictures of each route on freely licensed photos (illustrations, not measurements):
+[lineage figures](../assets/lineage/) with every score in
+[`lineage_examples.json`](../assets/lineage/lineage_examples.json) (stamp, pHash and inversion on
+three photos among 500 registered, 10 Dec, $0.15 of GPU), the
+[cloak on landscape photos](../assets/examples/ai_coffee.jpg), the
+[closed-model rebuilds](../assets/closed-model/), and two [charts](../assets/charts/) drawn from the
+reports above by `scripts/make_doc_charts.py`.
+
 ## What has not been measured
 
 - SDXL inversion at strength 0.9, and any real closed-model edit (ChatGPT, Nano Banana) checked with
