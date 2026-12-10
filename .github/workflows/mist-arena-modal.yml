@@ -1,0 +1,71 @@
+name: MIST-ARENA (Modal)
+
+# Runs scripts/modal_arena.py only when asked:
+#   * a push to arena/v0 whose commit message contains [arena:gpu]  -> CPU suites + GPU transfer test
+#   * a push to arena/v0 whose commit message contains [arena:cpu]  -> CPU suites only (no GPU)
+#   * workflow_dispatch with the inputs below
+# Ordinary pushes run nothing here. The GPU function has a hard timeout (see modal_arena.py).
+# Writes docs/results/<date>-arena-*.{md,json} and commits them back to the branch (never main).
+# Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
+on:
+  workflow_dispatch:
+    inputs:
+      gpu_ids:
+        description: "People for the GPU transfer test (0 = CPU suites only)"
+        default: "0"
+      models:
+        description: "img2img models, held-out first"
+        default: "sdxl-turbo sd-turbo sd15"
+  push:
+    branches: [arena/v0]
+
+permissions:
+  contents: write   # commits the report back to a non-main branch
+
+concurrency:
+  group: mist-ai-eval-modal
+  cancel-in-progress: false
+
+jobs:
+  arena:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[arena:gpu]') ||
+      contains(github.event.head_commit.message, '[arena:cpu]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      GPU_IDS: ${{ inputs.gpu_ids || (contains(github.event.head_commit.message, '[arena:gpu]') && '60' || '0') }}
+      MODELS: ${{ inputs.models || 'sdxl-turbo sd-turbo sd15' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Modal secrets
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET first."
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q modal "numpy<2.1" scipy opencv-python-headless
+      - name: Run on Modal
+        run: |
+          echo "GPU people: $GPU_IDS, models: $MODELS"
+          modal run scripts/modal_arena.py --gpu-ids "$GPU_IDS" --models "$MODELS" \
+            --note "GitHub Actions run ${GITHUB_RUN_ID}, commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}."
+      - name: Job summary
+        if: always()
+        run: cat docs/results/*-arena-*.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Commit report to this branch
+        if: always() && github.ref != 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/results/*-arena-* 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -m "results: ARENA run on Modal [skip ci]"
+          git pull --rebase origin "${GITHUB_REF_NAME}" || true
+          git push origin "HEAD:${GITHUB_REF_NAME}"

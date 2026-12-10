@@ -1,0 +1,343 @@
+{
+ "format": "mist.arena.manifest/1",
+ "name": "bundled-sample-crops",
+ "items": [
+  {
+   "id": "astronaut_00",
+   "group": "astronaut",
+   "sha256": "8f0b8d9378972fc3cca772016eae461213f7a5e00e9e11ccd01e2b094f272cc0",
+   "source": "skimage.data.astronaut crop 73,96,406px -> 512px",
+   "licence": "public domain (NASA), per scikit-image docs"
+  },
+  {
+   "id": "astronaut_01",
+   "group": "astronaut",
+   "sha256": "32f5a57d3fcd3edb84c7c9d1bda75e22f38704786a64433951dd81646d990bc9",
+   "source": "skimage.data.astronaut crop 54,14,448px -> 512px",
+   "licence": "public domain (NASA), per scikit-image docs"
+  },
+  {
+   "id": "astronaut_02",
+   "group": "astronaut",
+   "sha256": "e855addeed277aa832b44f6c999f0a415e05f8285ca53f0279c597f332c47d3f",
+   "source": "skimage.data.astronaut crop 56,173,314px -> 512px",
+   "licence": "public domain (NASA), per scikit-image docs"
+  },
+  {
+   "id": "astronaut_03",
+   "group": "astronaut",
+   "sha256": "e6a20a26854596104ccd7c36ac6061bbdfab26f41e5e42b307c2cc8e041737fb",
+   "source": "skimage.data.astronaut crop 140,231,231px -> 512px",
+   "licence": "public domain (NASA), per scikit-image docs"
+  },
+  {
+   "id": "astronaut_04",
+   "group": "astronaut",
+   "sha256": "1e99d219cbb2ab25c6d6d644299ac39709b690e13eb6706a7a48d5d40904a511",
+   "source": "skimage.data.astronaut crop 7,27,454px -> 512px",
+   "licence": "public domain (NASA), per scikit-image docs"
+  },
+  {
+   "id": "astronaut_05",
+   "group": "astronaut",
+   "sha256": "75960f4f9e3c97a61b1d93e4f992f7dd5f00abde980386d150d220c609215d96",
+   "source": "skimage.data.astronaut crop 67,55,315px -> 512px",
+   "licence": "public domain (NASA), per scikit-image docs"
+  },
+  {
+   "id": "astronaut_06",
+   "group": "astronaut",
+   "sha256": "84dabe78fdc36e8a2a4f25a03bf44a2a43e794bafe58fd4a851aa1b35ea31c03",
+   "source": "skimage.data.astronaut crop 208,93,302px -> 512px",
+   "licence": "public domain (NASA), per scikit-image docs"
+  },
+  {
+   "id": "astronaut_07",
+   "group": "astronaut",
+   "sha256": "aea6ed9a4e66504b285c4175af7d8a805bb12f2e48467b538ca097adf9010a8a",
+   "source": "skimage.data.astronaut crop 82,78,372px -> 512px",
+   "licence": "public domain (NASA), per scikit-image docs"
+  },
+  {
+   "id": "chelsea_00",
+   "group": "chelsea",
+   "sha256": "6399b6db8dc524762c499438eb7a61217e79e311cb0fbe4aabb25c9805a14f20",
+   "source": "skimage.data.chelsea crop 1,121,299px -> 512px",
+   "licence": "CC0 (Stefan van der Walt), per scikit-image docs"
+  },
+  {
+   "id": "chelsea_01",
+   "group": "chelsea",
+   "sha256": "388c4edce6b792050737854ba56cdf992685b6d8f4474077b85beea3ad1f7e33",
+   "source": "skimage.data.chelsea crop 21,212,237px -> 512px",
+   "licence": "CC0 (Stefan van der Walt), per scikit-image docs"
+  },
+  {
+   "id": "chelsea_02",
+   "group": "chelsea",
+   "sha256": "b621c228fbc6ae04ff88f81e5c50326fb1b8ddb273403074b481c943813af8fb",
+   "source": "skimage.data.chelsea crop 110,45,170px -> 512px",
+   "licence": "CC0 (Stefan van der Walt), per scikit-image docs"
+  },
+  {
+   "id": "chelsea_03",
+   "group": "chelsea",
+   "sha256": "9721d439cf0bf4efaacbe96a3c0c48bb9b54ff5ad5c7370ffe0740fc0aafe1b6",
+   "source": "skimage.data.chelsea crop 7,9,236px -> 512px",
+   "licence": "CC0 (Stefan van der Walt), per scikit-image docs"
+  },
+  {
+   "id": "chelsea_04",
+   "group": "chelsea",
+   "sha256": "20c2627fba5facbac84b676fe22583dc305dec5ab20bcb3c1ec01c408a1147b0",
+   "source": "skimage.data.chelsea crop 22,160,140px -> 512px",
+   "licence": "CC0 (Stefan van der Walt), per scikit-image docs"
+  },
+  {
+   "id": "chelsea_05",
+   "group": "chelsea",
+   "sha256": "2d8b574ab676b4dd5e2ee9e15ed6073e221b0207e2615b14d6513c7b1536b2b6",
+   "source": "skimage.data.chelsea crop 72,221,211px -> 512px",
+   "licence": "CC0 (Stefan van der Walt), per scikit-image docs"
+  },
+  {
+   "id": "chelsea_06",
+   "group": "chelsea",
+   "sha256": "8d2565830f591e3ea04243a5eac894617190d2f2f16e50c6b7cb2e2a53aa27de",
+   "source": "skimage.data.chelsea crop 27,110,238px -> 512px",
+   "licence": "CC0 (Stefan van der Walt), per scikit-image docs"
+  },
+  {
+   "id": "chelsea_07",
+   "group": "chelsea",
+   "sha256": "b42fa4c99a357077f40b7b5db0aef101a942d0b8f6321dbdb1d3d949953e9739",
+   "source": "skimage.data.chelsea crop 32,58,216px -> 512px",
+   "licence": "CC0 (Stefan van der Walt), per scikit-image docs"
+  },
+  {
+   "id": "china_00",
+   "group": "china",
+   "sha256": "3d0ba4e95204e737d1f62d96ccfc81b0afed2ccf1dbfb6d9c37a3e3e5c166612",
+   "source": "sklearn load_sample_images china.jpg crop 47,82,295px -> 512px",
+   "licence": "CC BY 2.0 (danielbuechele), per scikit-learn docs"
+  },
+  {
+   "id": "china_01",
+   "group": "china",
+   "sha256": "cee9297862500f95a1ce8f9a05c4d32423b0548180ed2ce94ae1297682cf6b56",
+   "source": "sklearn load_sample_images china.jpg crop 117,34,286px -> 512px",
+   "licence": "CC BY 2.0 (danielbuechele), per scikit-learn docs"
+  },
+  {
+   "id": "china_02",
+   "group": "china",
+   "sha256": "5e2f7118aa13376a7077cb41e090e600db71d1a52a9daa151624a1c99cb66a34",
+   "source": "sklearn load_sample_images china.jpg crop 8,47,419px -> 512px",
+   "licence": "CC BY 2.0 (danielbuechele), per scikit-learn docs"
+  },
+  {
+   "id": "china_03",
+   "group": "china",
+   "sha256": "c4a42e452ba55530c3b11584bc05319ab36aed6be3c8ce7db76fc14de3535d07",
+   "source": "sklearn load_sample_images china.jpg crop 1,87,349px -> 512px",
+   "licence": "CC BY 2.0 (danielbuechele), per scikit-learn docs"
+  },
+  {
+   "id": "china_04",
+   "group": "china",
+   "sha256": "7d21691929af0368b077f5ef57c28a782e80c372519e4f6a3deb642b6e073429",
+   "source": "sklearn load_sample_images china.jpg crop 2,161,397px -> 512px",
+   "licence": "CC BY 2.0 (danielbuechele), per scikit-learn docs"
+  },
+  {
+   "id": "china_05",
+   "group": "china",
+   "sha256": "014520f58c82466327a105a6ecf8353aef743ea4d49e264731581c27bc5782e2",
+   "source": "sklearn load_sample_images china.jpg crop 173,353,223px -> 512px",
+   "licence": "CC BY 2.0 (danielbuechele), per scikit-learn docs"
+  },
+  {
+   "id": "china_06",
+   "group": "china",
+   "sha256": "2a3370e8392a0315ed5df579e89f5f5c8056f899d8d8020ee3ce6642f1c15b58",
+   "source": "sklearn load_sample_images china.jpg crop 8,205,414px -> 512px",
+   "licence": "CC BY 2.0 (danielbuechele), per scikit-learn docs"
+  },
+  {
+   "id": "china_07",
+   "group": "china",
+   "sha256": "5ccaf319d55fcc17b8c0eac9f549b78cabc21647406e1c64bb2c46e92ada40f3",
+   "source": "sklearn load_sample_images china.jpg crop 28,45,325px -> 512px",
+   "licence": "CC BY 2.0 (danielbuechele), per scikit-learn docs"
+  },
+  {
+   "id": "coffee_00",
+   "group": "coffee",
+   "sha256": "34083f8271e4a3c6c9197f2be5726f1cb0ee48f4b7dff3908bca5238cadf47c5",
+   "source": "skimage.data.coffee crop 21,80,182px -> 512px",
+   "licence": "CC0 (Rachel Michetti), per scikit-image docs"
+  },
+  {
+   "id": "coffee_01",
+   "group": "coffee",
+   "sha256": "36bfe5a626f784ec11877f91b550d47ecbef7296e84d6c8864fdbb849d5af50a",
+   "source": "skimage.data.coffee crop 60,53,332px -> 512px",
+   "licence": "CC0 (Rachel Michetti), per scikit-image docs"
+  },
+  {
+   "id": "coffee_02",
+   "group": "coffee",
+   "sha256": "5895fba3c0b87160335ae38f4174dab5842a5824d63d4e81f2e86ec0ad0854b3",
+   "source": "skimage.data.coffee crop 68,1,261px -> 512px",
+   "licence": "CC0 (Rachel Michetti), per scikit-image docs"
+  },
+  {
+   "id": "coffee_03",
+   "group": "coffee",
+   "sha256": "c3f1549b31225803cd934ba3f392734476de09fa1ee279bd6542f40bbad64904",
+   "source": "skimage.data.coffee crop 25,36,362px -> 512px",
+   "licence": "CC0 (Rachel Michetti), per scikit-image docs"
+  },
+  {
+   "id": "coffee_04",
+   "group": "coffee",
+   "sha256": "0ba30492e0250847f38bfe05c1f2aea46a2c4a4dd46c53fa26a1f0b04a164e80",
+   "source": "skimage.data.coffee crop 157,319,238px -> 512px",
+   "licence": "CC0 (Rachel Michetti), per scikit-image docs"
+  },
+  {
+   "id": "coffee_05",
+   "group": "coffee",
+   "sha256": "cd309a0a4381d25c9511cebd9f88aa418f968c95b673723c5d0a8522b4ea31ab",
+   "source": "skimage.data.coffee crop 102,261,292px -> 512px",
+   "licence": "CC0 (Rachel Michetti), per scikit-image docs"
+  },
+  {
+   "id": "coffee_06",
+   "group": "coffee",
+   "sha256": "31f333a8973ff4394b277ac0086f62fb14ca342b23a011c9dbc3cc32cd06d53c",
+   "source": "skimage.data.coffee crop 3,208,320px -> 512px",
+   "licence": "CC0 (Rachel Michetti), per scikit-image docs"
+  },
+  {
+   "id": "coffee_07",
+   "group": "coffee",
+   "sha256": "1deb5c784f571c06b73776f68a4ca93a1473e42e0053d19546bdfdf7484a81f2",
+   "source": "skimage.data.coffee crop 49,216,200px -> 512px",
+   "licence": "CC0 (Rachel Michetti), per scikit-image docs"
+  },
+  {
+   "id": "flower_00",
+   "group": "flower",
+   "sha256": "93ab0fe16eecef892d2bafd963c4a4c240e48c266f660fc08730643370d9258e",
+   "source": "sklearn load_sample_images flower.jpg crop 143,374,237px -> 512px",
+   "licence": "CC BY 2.0 (vultilion), per scikit-learn docs"
+  },
+  {
+   "id": "flower_01",
+   "group": "flower",
+   "sha256": "c936e454d7ae466a12e5997d633d4b6d875a212de1b9f68f155950aa774a3c06",
+   "source": "sklearn load_sample_images flower.jpg crop 5,57,321px -> 512px",
+   "licence": "CC BY 2.0 (vultilion), per scikit-learn docs"
+  },
+  {
+   "id": "flower_02",
+   "group": "flower",
+   "sha256": "76b51fefb19436e6a3cc30293d055914fb4e29727062d7a03e6e72a3365a2bde",
+   "source": "sklearn load_sample_images flower.jpg crop 28,155,399px -> 512px",
+   "licence": "CC BY 2.0 (vultilion), per scikit-learn docs"
+  },
+  {
+   "id": "flower_03",
+   "group": "flower",
+   "sha256": "fa3c9dad7297cb5aa4e42ca2ea753ccb99b0b324134491baeb3fe9274a7e5240",
+   "source": "sklearn load_sample_images flower.jpg crop 6,118,325px -> 512px",
+   "licence": "CC BY 2.0 (vultilion), per scikit-learn docs"
+  },
+  {
+   "id": "flower_04",
+   "group": "flower",
+   "sha256": "5d636873010640c80fca08aeaf1a9962753f4889b85d4a84f7e8395c2d80e8b0",
+   "source": "sklearn load_sample_images flower.jpg crop 29,84,288px -> 512px",
+   "licence": "CC BY 2.0 (vultilion), per scikit-learn docs"
+  },
+  {
+   "id": "flower_05",
+   "group": "flower",
+   "sha256": "0b574ab47189ea70f168b5f66814faeb42993c6a00fd08ce65a259ebf83594be",
+   "source": "sklearn load_sample_images flower.jpg crop 220,385,201px -> 512px",
+   "licence": "CC BY 2.0 (vultilion), per scikit-learn docs"
+  },
+  {
+   "id": "flower_06",
+   "group": "flower",
+   "sha256": "ff886287a223d9d089624bfbc2f775799cf79d0a0abfa9047b6b4644d5ad45d0",
+   "source": "sklearn load_sample_images flower.jpg crop 96,186,301px -> 512px",
+   "licence": "CC BY 2.0 (vultilion), per scikit-learn docs"
+  },
+  {
+   "id": "flower_07",
+   "group": "flower",
+   "sha256": "dcec39ad7e01abf3b71de02bcb6f5026e696d2683cf09c28570bc5ad42d3862f",
+   "source": "sklearn load_sample_images flower.jpg crop 71,280,267px -> 512px",
+   "licence": "CC BY 2.0 (vultilion), per scikit-learn docs"
+  },
+  {
+   "id": "rocket_00",
+   "group": "rocket",
+   "sha256": "cf4b88677cb31fd98622a9ab6144db0bc878d3bfb75e4bde068c77f95b8458dd",
+   "source": "skimage.data.rocket crop 71,287,311px -> 512px",
+   "licence": "public domain (SpaceX), per scikit-image docs"
+  },
+  {
+   "id": "rocket_01",
+   "group": "rocket",
+   "sha256": "1ba9682d6932bfe410517c39bcf6514a9b3640640ba3c50262443c03a4f281c8",
+   "source": "skimage.data.rocket crop 97,218,276px -> 512px",
+   "licence": "public domain (SpaceX), per scikit-image docs"
+  },
+  {
+   "id": "rocket_02",
+   "group": "rocket",
+   "sha256": "80aa4e4009437098b0647bec68f72cb61828bb1848d4150c3931b388858af5b6",
+   "source": "skimage.data.rocket crop 146,168,206px -> 512px",
+   "licence": "public domain (SpaceX), per scikit-image docs"
+  },
+  {
+   "id": "rocket_03",
+   "group": "rocket",
+   "sha256": "533c3792aff07040b051d9b5fcd038f434e612d26002c42f45de674af23b52f1",
+   "source": "skimage.data.rocket crop 36,56,268px -> 512px",
+   "licence": "public domain (SpaceX), per scikit-image docs"
+  },
+  {
+   "id": "rocket_04",
+   "group": "rocket",
+   "sha256": "9e67ed060132c607c3fe4ed2e407f76119867a6938c4c8ca7a5934dce2fd5a63",
+   "source": "skimage.data.rocket crop 18,97,383px -> 512px",
+   "licence": "public domain (SpaceX), per scikit-image docs"
+  },
+  {
+   "id": "rocket_05",
+   "group": "rocket",
+   "sha256": "a64e6ac92674df3934db616e3db1ee8bbdbc1e3361a0463d86a461e900433c07",
+   "source": "skimage.data.rocket crop 2,129,422px -> 512px",
+   "licence": "public domain (SpaceX), per scikit-image docs"
+  },
+  {
+   "id": "rocket_06",
+   "group": "rocket",
+   "sha256": "192e0507f3b746180ff9deab7a6795f87e1a9b11cf8ac4b68a7d525a27153b76",
+   "source": "skimage.data.rocket crop 41,195,334px -> 512px",
+   "licence": "public domain (SpaceX), per scikit-image docs"
+  },
+  {
+   "id": "rocket_07",
+   "group": "rocket",
+   "sha256": "fc21330847d50cd48fb2741eee5ed43d6a0b3cfccd811a27570c066dad422de9",
+   "source": "skimage.data.rocket crop 73,43,351px -> 512px",
+   "licence": "public domain (SpaceX), per scikit-image docs"
+  }
+ ],
+ "sha256": "103eea0e28b128a6f993f515af7b0a4f5e21fd1ad581add91512586577dd1f86"
+}

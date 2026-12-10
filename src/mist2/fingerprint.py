@@ -73,19 +73,27 @@ class HashIndex:
 
     def __init__(self):
         self._ids: list[int] = []
-        self._mat = np.zeros((0, HASH_BYTES), dtype=np.uint8)
+        self._mat = np.zeros((64, HASH_BYTES), dtype=np.uint8)   # capacity grows by doubling
+        self._n = 0
 
     def __len__(self):
-        return len(self._ids)
+        return self._n
 
     def add(self, key: int, h: bytes) -> None:
+        # Amortised O(1): the old np.vstack copied the whole matrix on every add,
+        # so loading n records took O(n^2) time.
+        if self._n == len(self._mat):
+            grown = np.zeros((2 * len(self._mat), HASH_BYTES), dtype=np.uint8)
+            grown[:self._n] = self._mat
+            self._mat = grown
+        self._mat[self._n] = np.frombuffer(h, np.uint8)
         self._ids.append(key)
-        self._mat = np.vstack([self._mat, np.frombuffer(h, np.uint8)[None]])
+        self._n += 1
 
     def search(self, h: bytes, max_dist: int = 64):
-        if not self._ids:
+        if not self._n:
             return []
-        x = self._mat ^ np.frombuffer(h, np.uint8)[None]
+        x = self._mat[:self._n] ^ np.frombuffer(h, np.uint8)[None]
         dist = _POP[x].sum(axis=1)
         hits = np.nonzero(dist <= max_dist)[0]
         return sorted(((self._ids[i], int(dist[i])) for i in hits), key=lambda t: t[1])
