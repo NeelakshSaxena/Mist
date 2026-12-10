@@ -16,7 +16,7 @@ permissions:
   contents: write   # commits the report back to this branch
 
 concurrency:
-  group: mist-ai-eval-modal
+  group: mist-lineage-sdxl-modal   # own app and volume folder, so it need not wait for other Modal tests
   cancel-in-progress: false
 
 jobs:
