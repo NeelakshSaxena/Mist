@@ -70,3 +70,46 @@ open tools of the same kind, and look that guess up in the registry:
 The test stands in for the closed models with open ones that Mist never inverts (SDXL-Turbo and
 SD-Turbo), so it is honest about what Mist would face. Code: `scripts/eval_lineage_closed.py`,
 `scripts/modal_lineage_closed.py`; results: `docs/results/*-ai-lineage-closed.md`.
+
+## 3. Results (Modal run, 10 Dec 2026)
+
+Setup: 60 registered photos, each edited by SD-Turbo and SDXL-Turbo at strength 0.7 and 0.9
+(photo and oil-painting prompts, plain / JPEG 75 / re-shared), 2,700 unrelated negatives. The
+fusion was chosen on sources 0-29 and is reported on sources 30-59 only; the cut-off was set on
+300 calibration negatives and false links are counted on 900 held-out ones (twice per query
+setting, 1,800 in all). Full tables: `docs/results/2026-12-10-ai-lineage-closed.md`.
+
+Linked at the cut-off (true photo ranked #1 and above the threshold), test half, 180 queries per
+column, with top-1 rank in brackets:
+
+| method | SD-Turbo 0.7 | SD-Turbo 0.9 | SDXL-Turbo 0.7 | SDXL-Turbo 0.9 | linked of 720 | false links of 1,800 |
+|---|---|---|---|---|---|---|
+| pHash | 26 (90) | 1 (13) | 6 (20) | 0 (0) | 33 | 15 |
+| Mist's current best (`adopt`) | 174 (180) | 112 (166) | 24 (102) | 0 (21) | 310 | 1 |
+| chosen fusion (lab16 + inversion + edge32) | 175 (180) | 115 (163) | 37 (95) | 0 (14) | 327 | 3 |
+
+What the rebuilds did (all 60 sources, 360 queries per column):
+
+- "Undo" with InstructPix2Pix alone linked 10 of 1,440; caption + depth redraw alone linked 5;
+  all rebuild features together 25. The best single rebuild feature (InstructPix2Pix latent)
+  linked 208, almost all on the mildest SD-Turbo edits.
+- Adding the rebuild features to `adopt` made it worse (460 linked vs 590), because they add
+  noise that raises the cut-off.
+- The automatic search never picked a rebuild feature; its small gain over `adopt` comes from
+  the edge map plus inversion.
+- SD-Turbo shares Stable Diffusion's VAE, so Mist's SD 1.5 inversion still partly works on it.
+  SDXL-Turbo is the fairer stand-in for a closed model, and there nothing links more than about
+  1 in 5 edits at strength 0.7, and almost none at 0.9.
+
+Examples: [SDXL-Turbo 0.7, oil](assets/closed-model/rebuild_sdxl-turbo_07_oil.jpg) and
+[SD-Turbo 0.9, oil](assets/closed-model/rebuild_sd-turbo_09_oil.jpg) show the registered photo,
+the edit, the "undo" and the caption + depth redraw. The redraws keep layout but invent content
+(the coffee cup becomes "a bowl of lemons", the rocket "a city with a tower"), so they show what
+the edit *looks like as a photo*, not what the original was.
+
+Verdict: rebuilding the original does not help tracing and should not go into `trace()`. Keep
+the scripts as an experiment and the images as an illustration only. The edge-map feature gave
+a small, uncertain gain (13 more links on SDXL-Turbo 0.7, 2 more false links) and could be
+re-tested later on its own. The C2PA route needs one real edited file from each app to settle.
+
+Cost: about $3.50 of Modal credit (smoke run $0.21, full run $3.31, 264 GPU-minutes on A10G).
