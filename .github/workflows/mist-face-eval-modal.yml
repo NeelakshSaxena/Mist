@@ -48,14 +48,14 @@ jobs:
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      # defaults for a push: PILOT (8 people, strength 0.5, no LoRA) to time the new cloak
-      I2I_IDS: ${{ inputs.i2i_ids || '8' }}
-      LORA_IDS: ${{ inputs.lora_ids || '0' }}
-      STRENGTHS: ${{ inputs.strengths || '0.5' }}
+      # defaults for a push: the full new-cloak comparison (about $2.50 of L4 credit, ~1.5 h)
+      I2I_IDS: ${{ inputs.i2i_ids || '30' }}
+      LORA_IDS: ${{ inputs.lora_ids || '3' }}
+      STRENGTHS: ${{ inputs.strengths || '0.3 0.5 0.7' }}
       CONDITIONS: ${{ inputs.conditions || 'all' }}
       LORA_CONDITIONS: ${{ inputs.lora_conditions || 'clean mist mist_jpeg75 mistx mistx_jpeg75' }}
-      SHARDS: ${{ inputs.shards || '4' }}
-      TAG: ${{ inputs.tag || 'pipeline-cloak-pilot3' }}
+      SHARDS: ${{ inputs.shards || '5' }}
+      TAG: ${{ inputs.tag || 'pipeline-cloak' }}
     steps:
       - uses: actions/checkout@v4
       - name: Check Modal secrets
