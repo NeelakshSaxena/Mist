@@ -1,0 +1,65 @@
+name: Mist face-recreation test (Modal GPU)
+
+# Runs scripts/modal_face_eval.py: does Mist's cloak stop an AI from recreating a recognisable
+# face? img2img on LFW faces scored with ArcFace, plus a small LoRA personalisation test.
+# Two L4s in parallel, about 30-40 min. Writes docs/results/<date>-face-recreation.{md,json}
+# and, on any branch other than main, commits them back to that branch.
+# Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
+on:
+  workflow_dispatch:
+    inputs:
+      i2i_ids:
+        description: "Identities for the img2img test (0 = skip)"
+        default: "30"
+      lora_ids:
+        description: "Identities for the LoRA test (0 = skip)"
+        default: "3"
+  push:
+    branches: [eval/face-recreation]
+    paths: [scripts/modal_face_eval.py, scripts/eval_face_recreation.py,
+            .github/workflows/mist-face-eval-modal.yml]
+
+permissions:
+  contents: write   # commits the report back to a non-main branch
+
+concurrency:
+  group: mist-ai-eval-modal
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      I2I_IDS: ${{ inputs.i2i_ids || '30' }}
+      LORA_IDS: ${{ inputs.lora_ids || '3' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Modal secrets
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET first."
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q modal "numpy<2.1"
+      - name: Run on Modal
+        run: |
+          modal run scripts/modal_face_eval.py --i2i-ids "$I2I_IDS" --lora-ids "$LORA_IDS" \
+            --note "GitHub Actions run ${GITHUB_RUN_ID}, commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}."
+      - name: Job summary
+        if: always()
+        run: cat docs/results/*-face-recreation.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Commit report to this branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/results/*-face-recreation.*
+          git diff --cached --quiet && exit 0
+          git commit -m "results: face-recreation test (run on Modal) [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
