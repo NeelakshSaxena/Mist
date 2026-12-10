@@ -1,0 +1,60 @@
+name: Mist lineage after heavy AI edits (Modal GPU)
+
+# Runs scripts/modal_lineage_heavy.py: can Mist name the source photo after SD 1.5 img2img
+# at strength 0.7 / 0.9 with no stamp? Compares pHash, CLIP, DINOv2, colour layout, DINOv2
+# patch grid, SD latent match, DDIM inversion and fusions.
+#   pilot (default): development set, 2 L4 containers, roughly 30 min of GPU (~$0.40).
+#   full (commit message contains "[phase:full]"): fresh test set with 2,500 new unrelated
+#        photos, sharded over several L4s; check the pilot's timing for its cost first.
+# Writes docs/results/<date>-ai-lineage-heavy-<phase>.{md,json} and commits them back.
+# Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
+on:
+  push:
+    branches: [lineage/heavy-edits]
+    paths: [scripts/modal_lineage_heavy.py, scripts/eval_lineage_heavy.py,
+            .github/workflows/mist-lineage-heavy-modal.yml]
+
+permissions:
+  contents: write   # commits the report back to this branch
+
+concurrency:
+  group: mist-ai-eval-modal
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      PHASE: ${{ contains(github.event.head_commit.message, '[phase:full]') && 'full' || 'pilot' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Modal secrets
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET first."
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q modal "numpy<2.1" opencv-python-headless scipy   # the report is built locally
+      - name: Run on Modal
+        run: |
+          echo "phase: $PHASE"
+          modal run scripts/modal_lineage_heavy.py --phase "$PHASE" \
+            --note "GitHub Actions run ${GITHUB_RUN_ID}, commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}."
+      - name: Job summary
+        if: always()
+        run: cat docs/results/*-ai-lineage-heavy-${PHASE}.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Commit report to this branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/results/*-ai-lineage-heavy-*
+          git diff --cached --quiet && exit 0
+          git commit -m "results: lineage after heavy AI edits, ${PHASE} (run on Modal) [skip ci]"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
