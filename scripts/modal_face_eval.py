@@ -56,9 +56,15 @@ def prepare() -> dict:
     _env()
     from scripts import eval_face_recreation as E
     people = E.load_lfw("/cache/lfw")
-    E.FaceID("/cache/insightface")
+    fid = E.FaceID("/cache/insightface")
     cache.commit()
-    return {"identities": len(people), "photos": sum(len(v) for v in people.values()),
+    # CPU sanity check before any GPU time: the detector must find the face in our crops
+    names = E.pick_identities(people, 40, 2, 0)
+    found = sum(fid(E.face_crop(people[p][0])) is not None for p in names)
+    print(f"face detection on {len(names)} clean crops: {found}/{len(names)}", flush=True)
+    if found < 0.9 * len(names):
+        raise RuntimeError(f"face detector found only {found}/{len(names)} faces; fix before using the GPU")
+    return {"detect_check": f"{found}/{len(names)}","identities": len(people), "photos": sum(len(v) for v in people.values()),
             "with_2+": sum(len(v) >= 2 for v in people.values()),
             "with_12+": sum(len(v) >= 12 for v in people.values())}
 

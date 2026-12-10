@@ -118,6 +118,12 @@ class FaceID:
         self.app.prepare(ctx_id=-1, det_size=(640, 640))
 
     def __call__(self, bgr):
+        # RetinaFace misses faces that fill the whole frame (our 512 px crops), so give it a
+        # border: the face then sits at a scale the detector's anchors cover.
+        import cv2
+        h, w = bgr.shape[:2]
+        p = max(h, w) // 2
+        bgr = cv2.copyMakeBorder(bgr, p, p, p, p, cv2.BORDER_CONSTANT, value=(0, 0, 0))
         faces = self.app.get(bgr)
         if not faces:
             return None
@@ -277,6 +283,9 @@ def lora_test(people, n_ids=3, n_train=6, n_held=6, steps=400, n_gen=4, cloak_st
         train = [face_crop(f) for f in files[:n_train]]
         held = [fid(face_crop(f)) for f in files[n_train:n_train + n_held]]
         held = [e for e in held if e is not None]
+        if not held:
+            print(f"  lora: no face found in any held-out photo of identity {n + 1}; skipped", flush=True)
+            continue
         prot_imgs = [prot(im)[0] for im in train]
         sets = {"clean": train, "mist": prot_imgs, "mist_jpeg75": [jpeg(im) for im in prot_imgs]}
         # how recognisable are the training photos themselves (control)
