@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -q modal "numpy<2.1"
+      - run: pip install -q modal "numpy<2.1" opencv-python-headless   # the report is built locally
       - name: Run on Modal
         run: |
           modal run scripts/modal_lineage_eval.py \
