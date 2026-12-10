@@ -7,12 +7,18 @@ registry, and checks suspect copies against that registry. A copy that has been 
 resized, screenshotted, mirrored, cropped or rotated can still be traced back to the original
 and, in most of those cases, *proven* to be yours with a quantified false-accept rate.
 
+It can also trace an AI-made image back to the registered photo it came from (*AI lineage*):
+proven when the tool that made the image stamped it, and as a likely match from the image itself
+when it did not.
+
 An optional anti-AI "cloak" is included as a research feature. It is off by default, because
 our own tests show it is easy to strip (see [Results](#results)).
 
 > **Status: research prototype (December 2026).** The watermark, registry and finder work and
 > are tested on CPU. Real AI edits (Stable Diffusion img2img at strength 0.5) erase the
-> watermark, and the cloak does not survive one JPEG re-save well. Every number below comes from
+> watermark, and the cloak does not survive one JPEG re-save well. AI lineage is a measured
+> prototype: proven 60/60 when the generator stamps its output; without a stamp the fingerprint
+> finds most light and medium edits, but its false-link rate still needs a larger, fresh test. Every number below comes from
 > a run in this repository; the limits are listed in [What works today](#what-works-today).
 
 ![Original, protected and amplified difference for three photos](docs/assets/examples/how_it_looks.jpg)
@@ -46,6 +52,7 @@ see [Credits](#licence-and-credits).*
 | **Register** | Stores a signed record of the published file: SHA-256, perceptual fingerprints, a small reference copy, owner key and time, chained to the previous record. | (part of `protect`) |
 | **Find** | Checks candidate images (a folder or a list of URLs) against the registry. | `find` |
 | **Prove** | Reads the ID back with the secret key. A match means the keyed tag verified: about 3 × 10⁻⁷ chance of a false accept for a direct read, at most 2.4 × 10⁻⁶ across all the variants the finder tries. | `verify` |
+| **Trace AI images** | For an AI image made from a registered photo, names that photo. Proven if the generator recorded and stamped its output with `lineage.record_derivative()`; otherwise a likely match from the fingerprint, given only when one original clearly stands out. | Python: `lineage.trace()` |
 | **Audit** | Re-checks the whole hash chain and prints a Merkle root you can timestamp publicly. | `audit` |
 
 Mist is aimed at photographers and artists who want to show, later, that a copy circulating
@@ -153,11 +160,26 @@ print(pipeline.verify(cv2.imread("repost.jpg"), embed_key, reg))
 # {'found': True, 'route': 'watermark', 'watermark_verified': True, 'image_id': ..., 'signature_valid': True, ...}
 ```
 
+AI lineage, where the image is generated (your app, or a wrapper around the model API):
+
+```python
+from src.mist2 import lineage
+
+out = lineage.record_derivative(ai_image, res.image_id, embed_key, owner, reg,
+                                model="sd-1.5-img2img", prompt="oil painting")
+open("ai_out.png", "wb").write(out.published_bytes)        # stamped, signed, points to photo.jpg
+
+t = lineage.trace(cv2.imread("found_somewhere.jpg"), embed_key, reg)
+# proven: Trace(found=True, proven=True, route='stamp', source_id=<photo.jpg's id>, chain=[...])
+# no stamp left: proven=False, route='embedding', method='phash' (a likely match, not proof)
+```
+
 To use the cloak: `pip install torch diffusers` and add `--cloak`
 (GPU recommended; the first run downloads the `stabilityai/sd-vae-ft-mse` VAE).
 
-Run the tests with `python -m pytest tests/test_mist2.py tests/test_cloak_eot.py` and the
-watermark benchmark with `python -m scripts.bench_v2`.
+Run the tests with `python -m pytest tests/test_mist2.py tests/test_lineage.py tests/test_cloak_eot.py`
+and the watermark benchmark with `python -m scripts.bench_v2`. The AI lineage evaluation needs a GPU:
+`scripts/modal_lineage_eval.py` runs it on Modal (about $0.40 and 30 minutes on an L4).
 
 ---
 
@@ -256,6 +278,26 @@ now puts tracing first and leaves the cloak off unless you ask for it.
 
 ---
 
+### AI lineage: which registered photo did this AI image come from? (10 Dec 2026)
+
+60 registered photos hidden among 500 registered originals, each run through Stable Diffusion img2img,
+then shared as is, as JPEG 75, or cropped, shrunk and re-saved. Full report:
+[docs/results/2026-12-10-ai-lineage.md](docs/results/2026-12-10-ai-lineage.md).
+
+| How the AI image was made | Stamped by the generator (Route A) | No stamp, fingerprint only (Route B) |
+|---|---|---|
+| SD 1.5 img2img, any strength, shared as is or JPEG 75 | **60/60 proven** | — |
+| Same, then cropped + shrunk + JPEG | 10 proven + 50 by fingerprint, 0 wrong | — |
+| Stamped output run through img2img again at 0.3 | 0 proven, 60/60 by fingerprint, 0 wrong | — |
+| SD 1.5 @ 0.3, no stamp | — | 59/60 |
+| SD 1.5 @ 0.5, no stamp | — | 52–54/60 (37–47 after re-share) |
+| SD 1.5 @ 0.7, no stamp | — | 12–17/60 |
+| SDXL-Turbo @ 0.5, no stamp | — | 21–24/60 |
+
+Route B uses the existing perceptual hash and links only when the best original leads the runner-up
+by 17 of 256 bits; it beat CLIP and DINOv2 embeddings here. That cut-off gave 0 false links on 160
+unrelated photos, but it was set after seeing them, so treat it as a first estimate.
+
 ## What works today
 
 **Works and is tested**
@@ -268,6 +310,8 @@ now puts tracing first and leaves the cloak off unless you ask for it.
 - Finder that traces mirrored, cropped (20%) and rotated (15°) copies through fingerprint +
   alignment.
 - CLI (`init`, `protect`, `verify`, `find`, `audit`) and a Python API.
+- AI lineage prototype ([`src/mist2/lineage.py`](src/mist2/lineage.py)): a generator wrapper that
+  stamps and records each output, and a fingerprint fallback when the stamp is gone.
 - A reproducible AI-protection evaluation on a rented GPU
   ([`scripts/eval_ai_protection.py`](scripts/eval_ai_protection.py),
   [`scripts/modal_eval.py`](scripts/modal_eval.py), GitHub Actions workflow).
@@ -281,7 +325,8 @@ now puts tracing first and leaves the cloak off unless you ask for it.
 - Crop + rotate + resize combined, heavy perspective, and redrawn copies.
 - Small images (under about 300 px) need a higher strength and lose quality.
 - Finding copies on the open web: the finder checks candidates you give it; Mist has no crawler.
-- The fingerprint is a perceptual hash; a learned descriptor (SSCD or DINOv2) would be stronger.
+- AI lineage without the generator's cooperation fades at img2img strength 0.7 and above, and its
+  false-link rate is not yet measured on a large set.
 
 Reading the mark needs the secret embed key; the registry record is the public proof.
 
@@ -298,6 +343,7 @@ Reading the mark needs the secret embed key; the registry record is the public p
 | 3 Dec 2026 | **Mist v2** ([PR #1](https://github.com/NeelakshSaxena/Mist/pull/1)): 96-bit spread-spectrum watermark, signed registry, fingerprint finder with alignment, optional cloak, and the AI-protection evaluation. |
 | 4 Dec 2026 | First real Stable Diffusion results on a Modal GPU; purification-robust cloak ([PR #2](https://github.com/NeelakshSaxena/Mist/pull/2)); roadmap re-centred on tracing, AI lineage proposed ([PR #3](https://github.com/NeelakshSaxena/Mist/pull/3)). |
 | 5 Dec 2026 | This README, example figures and the scripts that make them. |
+| 10 Dec 2026 | AI lineage prototype with a 60-photo Stable Diffusion evaluation. |
 
 ---
 
@@ -310,11 +356,13 @@ Tracing comes first; the cloak stays optional. Details and exit criteria are in
    images. Target: 90% verified at strength 0.3; the first three photos all failed at 0.3, so
    expect this step to need the next part. If it falls short, layer a learned watermark
    (for example TrustMark, MIT licence) under the same ID, MAC and registry.
-2. **Make "find it anywhere" real.** Replace the perceptual hash with SSCD or DINOv2 embeddings and
-   a FAISS index, feed the finder from a licensed reverse-image-search source or Common Crawl,
+2. **Make "find it anywhere" real.** Add SSCD or DINOv2 embeddings and a FAISS index for
+   cropped and edited copies (for AI-edited images the perceptual hash beat DINOv2 and CLIP,
+   so keep it alongside), feed the finder from a licensed reverse-image-search source or Common Crawl,
    anchor the Merkle root daily with OpenTimestamps, and measure recall against thousands of
    distractors. Target: 90% recall at under 1 false link per 100,000 candidates.
-3. **AI lineage (upcoming idea).** When a model generates a new image from your photo, stamp the
+3. **AI lineage (prototype, 10 Dec 2026).** The first milestone below is built and measured; next is
+   a few thousand fresh negatives to set the fallback cut-off honestly, and a C2PA manifest. When a model generates a new image from your photo, stamp the
    output with your photo's registry ID and store a signed source → output record, so an AI image
    can be traced back to the photo it came from. This needs whoever runs the generation to stamp
    it (the provider, or a wrapper around the API you control) and can be paired with a C2PA
@@ -334,6 +382,7 @@ src/mist2/            current engine
   watermark.py        spread-spectrum watermark, keyed MAC, Reed-Solomon
   pipeline.py         protect() with self-calibration, verify()
   registry.py         signed, hash-chained SQLite registry, Merkle root
+  lineage.py          AI lineage: stamp + record derivatives, trace() back to the source
   fingerprint.py      256-bit perceptual hash + crop/rotation views
   finder.py, align.py two-route copy finder, SIFT + RANSAC alignment
   cloak.py            optional anti-AI perturbation (needs torch + diffusers)
@@ -342,9 +391,11 @@ scripts/
   bench_v2.py               watermark benchmark
   eval_ai_protection.py     AI-protection evaluation (real SD or a dry run)
   modal_eval.py             the same evaluation on a Modal GPU
+  eval_lineage.py           AI lineage evaluation
+  modal_lineage_eval.py     the same on a Modal GPU
   make_doc_examples.py      README figures (CPU)
   modal_doc_examples.py     README AI figure (Modal GPU)
-tests/                test_mist2.py, test_cloak_eot.py (+ v1 tests)
+tests/                test_mist2.py, test_lineage.py, test_cloak_eot.py (+ v1 tests)
 docs/
   MIST2.md            design, full results, decision table, next steps
   results/            AI-protection reports

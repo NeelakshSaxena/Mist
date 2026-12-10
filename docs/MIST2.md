@@ -3,7 +3,7 @@
 > Detailed design and results for the current engine. For an overview, examples and quickstart, start with the [README](../README.md).
 
 `src/mist2/` replaces the v1 watermark engine (kept untouched for reference).
-Run `python -m pytest tests/test_mist2.py tests/test_cloak_eot.py` and `python -m scripts.bench_v2`.
+Run `python -m pytest tests/test_mist2.py tests/test_lineage.py tests/test_cloak_eot.py` and `python -m scripts.bench_v2`.
 
 ## What v1 got wrong, and the fix
 
@@ -257,7 +257,9 @@ So Mist is re-centred on what can be proven.
    Planned: make that explicit in the API and docs ("cloak=False" by default), and stop calling it
    protection unless the purification criterion passes on 30+ images.
 
-## Upcoming idea — AI lineage (trace an AI image back to its source photo)
+## AI lineage (trace an AI image back to its source photo) — prototype built 10 Dec 2026
+
+*The proposal as written on 4 Dec follows; what was built and measured is at the end of this section.*
 
 **The idea.** You give a model such as Nano Banana a photo of yours and it generates a new image from
 it. At generation time, the *source photo's* registry ID (or a hash of it) is embedded as a watermark
@@ -293,6 +295,19 @@ AI-generated image alone, you can go back to the original photo it was made from
 stamps the output with the source ID, writes the lineage record, and a test showing the finder recovers
 the source both from the stamp and, after JPEG + resize, from the fingerprint fallback.
 
+**Built and measured (10 Dec 2026).** `src/mist2/lineage.py`: `record_derivative()` registers the AI
+output as its own signed record with `derived_from`, model and prompt hash, and stamps it with its own
+ID under a separate lineage key (a second mark under the photo key interfered with the photo's kept
+mark). `trace()` reads the stamp, walks the `derived_from` chain to the original, and otherwise falls
+back to the registry's perceptual hash, linking only when the best original leads the runner-up by
+at least 17 of 256 bits. On 60 photos among 500 registered originals: stamped outputs are proven
+60/60 as is and after JPEG 75; after crop + shrink + JPEG or another img2img pass the fallback finds
+all 60 with no wrong answer. Without a stamp: 59/60 at strength 0.3, 52–54/60 at 0.5, 12–17/60 at
+0.7. The perceptual hash beat CLIP and DINOv2 global embeddings, so Step 4's "replace the hash" is
+not obviously right for lineage. The 17-bit cut-off was chosen after seeing the 160 negative photos;
+a larger fresh negative set is the next step. Report:
+[results/2026-12-10-ai-lineage.md](results/2026-12-10-ai-lineage.md).
+
 # How to proceed
 
 Ordered by what unblocks the most. Each step has an exit criterion so you know when to move on.
@@ -319,13 +334,18 @@ under the same payload/MAC/registry interface.
 *Exit:* ≥ 90% verified @ strength 0.3, and a documented, measured ceiling.
 
 **Step 4 — Make "find it anywhere" real (≈ 2–3 weeks).**
-(a) swap pHash for SSCD or DINOv2 embeddings + a FAISS index; (b) wire `finder.iter_urls` to a real
+(a) add SSCD or DINOv2 embeddings + a FAISS index beside pHash (for AI-edited images pHash beat
+DINOv2 and CLIP, see AI lineage above); (b) wire `finder.iter_urls` to a real
 candidate source (reverse-image-search provider you are licensed for, or Common Crawl); (c) automate
 daily Merkle-root anchoring with OpenTimestamps and store the proofs; (d) measure precision/recall
 on a few thousand distractor images.
 *Exit:* ≥ 90% recall at < 1 false link per 100k candidates, with the numbers in this doc.
 
-**Step 4b — AI lineage (after Step 4).** See *Upcoming idea — AI lineage* above.
+**Step 4b — AI lineage.** *Prototype done 10 Dec 2026 (see AI lineage above):* `lineage.py`,
+15 tests, and a 60-photo Modal evaluation. Still open: (a) set the fingerprint cut-off on a few
+thousand fresh unrelated photos and report the false-link rate from those alone; (b) write a C2PA
+manifest with the source as an ingredient beside the stamp; (c) a lineage CLI command.
+*Exit:* a false-link rate measured on unseen negatives, with the numbers in this doc.
 
 **Step 5 — Product shell (when 1–4 hold).**
 Key management (HSM/KMS instead of key files), a small HTTP API (`protect`, `verify`, `find`),

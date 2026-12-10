@@ -42,9 +42,9 @@ SELF_TESTS = {
 }
 
 
-def self_test(img, key, image_id) -> dict[str, bool]:
+def self_test(img, key, image_id, tests: dict | None = None) -> dict[str, bool]:
     out = {}
-    for name, atk in SELF_TESTS.items():
+    for name, atk in (tests or SELF_TESTS).items():
         d = W.detect(atk(img), key)
         out[name] = bool(d.verified and d.image_id == image_id)
     return out
@@ -66,7 +66,8 @@ class ProtectResult:
 def protect(img_bgr: np.ndarray, embed_key: bytes, owner_priv, reg: Registry,
             vae=None, cloak_eps: float | None = 4 / 255.0, cloak_steps: int = 60,
             fmt: str = "png", min_psnr: float = 34.0, original_bytes: bytes | None = None,
-            note: str = "") -> ProtectResult:
+            note: str = "", extra: dict | None = None,
+            self_tests: dict | None = None) -> ProtectResult:
     from . import cloak as C
     warnings, cloak_info, base = [], None, img_bgr
     if vae is not None and cloak_eps:
@@ -82,7 +83,7 @@ def protect(img_bgr: np.ndarray, embed_key: bytes, owner_priv, reg: Registry,
     for s in STRENGTH_LADDER:
         wm = W.embed(base, embed_key, image_id, s)
         raw, pub = _reencode(wm, fmt)
-        checks = self_test(pub, embed_key, image_id)
+        checks = self_test(pub, embed_key, image_id, self_tests)
         psnr_total = W.psnr(img_bgr, pub)
         chosen = (s, raw, pub, checks, psnr_total)
         if all(checks.values()):
@@ -96,7 +97,7 @@ def protect(img_bgr: np.ndarray, embed_key: bytes, owner_priv, reg: Registry,
         warnings.append(f"watermark does not pass self-test vs {failed}; "
                         "image is small/flat or quality floor too strict")
 
-    rec = reg.register(pub, raw, owner_priv, image_id, original_bytes, note)
+    rec = reg.register(pub, raw, owner_priv, image_id, original_bytes, note, extra)
     return ProtectResult(pub, raw, image_id, rec, s, psnr_total, cloak_info, checks, warnings)
 
 
