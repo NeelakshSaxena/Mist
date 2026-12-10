@@ -3,7 +3,7 @@
 > Detailed design and results for the current engine. For an overview, examples and quickstart, start with the [README](../README.md).
 
 `src/mist2/` replaces the v1 watermark engine (kept untouched for reference).
-Run `python -m pytest tests/test_mist2.py tests/test_cloak_eot.py` and `python -m scripts.bench_v2`.
+Run `python -m pytest tests/test_mist2.py tests/test_lineage.py tests/test_cloak_eot.py` and `python -m scripts.bench_v2`.
 
 ## What v1 got wrong, and the fix
 
@@ -257,7 +257,9 @@ So Mist is re-centred on what can be proven.
    Planned: make that explicit in the API and docs ("cloak=False" by default), and stop calling it
    protection unless the purification criterion passes on 30+ images.
 
-## Upcoming idea — AI lineage (trace an AI image back to its source photo)
+## AI lineage (trace an AI image back to its source photo) — prototype built 10 Dec 2026
+
+*The proposal as written on 4 Dec follows; what was built and measured is at the end of this section.*
 
 **The idea.** You give a model such as Nano Banana a photo of yours and it generates a new image from
 it. At generation time, the *source photo's* registry ID (or a hash of it) is embedded as a watermark
@@ -332,13 +334,18 @@ under the same payload/MAC/registry interface.
 *Exit:* ≥ 90% verified @ strength 0.3, and a documented, measured ceiling.
 
 **Step 4 — Make "find it anywhere" real (≈ 2–3 weeks).**
-(a) swap pHash for SSCD or DINOv2 embeddings + a FAISS index; (b) wire `finder.iter_urls` to a real
+(a) add SSCD or DINOv2 embeddings + a FAISS index beside pHash (for AI-edited images pHash beat
+DINOv2 and CLIP, see AI lineage above); (b) wire `finder.iter_urls` to a real
 candidate source (reverse-image-search provider you are licensed for, or Common Crawl); (c) automate
 daily Merkle-root anchoring with OpenTimestamps and store the proofs; (d) measure precision/recall
 on a few thousand distractor images.
 *Exit:* ≥ 90% recall at < 1 false link per 100k candidates, with the numbers in this doc.
 
-**Step 4b — AI lineage (after Step 4).** See *Upcoming idea — AI lineage* above.
+**Step 4b — AI lineage.** *Prototype done 10 Dec 2026 (see AI lineage above):* `lineage.py`,
+15 tests, and a 60-photo Modal evaluation. Still open: (a) set the fingerprint cut-off on a few
+thousand fresh unrelated photos and report the false-link rate from those alone; (b) write a C2PA
+manifest with the source as an ingredient beside the stamp; (c) a lineage CLI command.
+*Exit:* a false-link rate measured on unseen negatives, with the numbers in this doc.
 
 **Step 5 — Product shell (when 1–4 hold).**
 Key management (HSM/KMS instead of key files), a small HTTP API (`protect`, `verify`, `find`),
