@@ -1,0 +1,56 @@
+name: Mist end-to-end trace test (Modal)
+
+# Runs scripts/modal_e2e.py: protects 100 fresh photos into a 500- and a 5,000-photo
+# registry, copies them the ways photos travel (social media, screenshots, filters, crops,
+# captions, mirroring, SD 1.5 / SDXL-Turbo edits) and traces each copy with lineage.trace();
+# 2,000 unrelated photos count wrong matches. About 1 GPU-hour and ~6 CPU container-hours
+# (~$1.5 of free Modal credit). Writes docs/results/<date>-e2e.{md,json} and commits them back.
+# Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
+on:
+  push:
+    branches: [tests/e2e]
+    paths: [scripts/modal_e2e.py, scripts/eval_e2e.py,
+            .github/workflows/mist-e2e-modal.yml]
+
+permissions:
+  contents: write   # commits the report back to this branch
+
+concurrency:
+  group: mist-ai-eval-modal
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Modal secrets
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET first."
+            exit 1
+          fi
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q modal "numpy<2.1" opencv-python-headless scipy   # the report is built locally
+      - name: Run on Modal
+        run: |
+          modal run scripts/modal_e2e.py \
+            --note "GitHub Actions run ${GITHUB_RUN_ID}, commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}."
+      - name: Job summary
+        if: always()
+        run: cat docs/results/*-e2e.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Commit report to this branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/results/*-e2e.*
+          git diff --cached --quiet && exit 0
+          git commit -m "results: end-to-end trace test (run on Modal) [skip ci]"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
