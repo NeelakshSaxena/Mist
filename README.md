@@ -298,6 +298,20 @@ Route B uses the existing perceptual hash and links only when the best original 
 by 17 of 256 bits; it beat CLIP and DINOv2 embeddings here. That cut-off gave 0 false links on 160
 unrelated photos, but it was set after seeing them, so treat it as a first estimate.
 
+**Heavy AI edits (10 Dec 2026, experimental).** Running the AI image backwards through Stable
+Diffusion (DDIM inversion) and fusing it with colour layout traces much heavier edits, but only when
+the tracer has the model that made the edit. On fresh photos, with the cut-off set on 1,000 unrelated
+queries and checked on 4,000 others (4 false links, about 1 in 1,000):
+
+| No stamp, linked out of 360 | strength 0.7 | strength 0.9 |
+|---|---|---|
+| SD 1.5 edit, today's pHash | 47 | 1 |
+| SD 1.5 edit, inversion + colour layout | **348** | **237** |
+| SDXL-Turbo edit, inversion with SD 1.5 + colour layout | 29 | 0 |
+
+Reports: [pilot](docs/results/2026-12-10-ai-lineage-heavy-pilot.md),
+[fresh test set](docs/results/2026-12-10-ai-lineage-heavy-full.md). Not wired into `trace()` yet.
+
 ## What works today
 
 **Works and is tested**
@@ -325,8 +339,10 @@ unrelated photos, but it was set after seeing them, so treat it as a first estim
 - Crop + rotate + resize combined, heavy perspective, and redrawn copies.
 - Small images (under about 300 px) need a higher strength and lose quality.
 - Finding copies on the open web: the finder checks candidates you give it; Mist has no crawler.
-- AI lineage without the generator's cooperation fades at img2img strength 0.7 and above, and its
-  false-link rate is not yet measured on a large set.
+- AI lineage without the generator's cooperation fades at img2img strength 0.7 and above. DDIM
+  inversion recovers most heavy edits only when the tracer has the generating model's weights (tested
+  with SD 1.5); with another model it barely helps, and closed models cannot be inverted. Measured
+  false links: about 1 in 1,000 queries with 500 registered photos.
 
 Reading the mark needs the secret embed key; the registry record is the public proof.
 
@@ -361,8 +377,9 @@ Tracing comes first; the cloak stays optional. Details and exit criteria are in
    so keep it alongside), feed the finder from a licensed reverse-image-search source or Common Crawl,
    anchor the Merkle root daily with OpenTimestamps, and measure recall against thousands of
    distractors. Target: 90% recall at under 1 false link per 100,000 candidates.
-3. **AI lineage (prototype, 10 Dec 2026).** The first milestone below is built and measured; next is
-   a few thousand fresh negatives to set the fallback cut-off honestly, and a C2PA manifest. When a model generates a new image from your photo, stamp the
+3. **AI lineage (prototype, 10 Dec 2026).** The first milestone below is built and measured, and the
+   fallback's false-link rate is now measured on 2,000 fresh photos (heavy-edit test); next is a C2PA
+   manifest, and possibly an inversion route per open model. When a model generates a new image from your photo, stamp the
    output with your photo's registry ID and store a signed source → output record, so an AI image
    can be traced back to the photo it came from. This needs whoever runs the generation to stamp
    it (the provider, or a wrapper around the API you control) and can be paired with a C2PA
@@ -393,6 +410,8 @@ scripts/
   modal_eval.py             the same evaluation on a Modal GPU
   eval_lineage.py           AI lineage evaluation
   modal_lineage_eval.py     the same on a Modal GPU
+  eval_lineage_heavy.py     lineage after heavy AI edits (inversion, colour layout, fusions)
+  modal_lineage_heavy.py    the same on Modal GPUs (pilot / full phases)
   make_doc_examples.py      README figures (CPU)
   modal_doc_examples.py     README AI figure (Modal GPU)
 tests/                test_mist2.py, test_lineage.py, test_cloak_eot.py (+ v1 tests)

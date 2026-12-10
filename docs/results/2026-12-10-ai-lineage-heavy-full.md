@@ -55,3 +55,29 @@ Linked 614 of 1440 source queries; 4 false links on 4000 test negative queries (
 - registry views for spatial methods: full, centre 90/80/70%, four 80% corners
 - z-scores: each method's 500 scores standardised per query; fusions average those
 - GPU time 159 min on NVIDIA L4 across 7 containers (model loading included), about $2.12 at Modal's L4 list price of $0.80/h, paid from free monthly credit (CPU download steps are extra and small)
+
+## What this means
+
+- **DDIM inversion is the big step, but only for the model that made the edit.** Running the AI image
+  backwards through SD 1.5 recovers a trace of the starting photo: on fresh sources the adopted fusion
+  links 348/360 SD 1.5 edits at strength 0.7 and 237/360 at 0.9, against 47 and 1 for today's pHash.
+  The same tracer on SDXL-Turbo edits (a model it did not invert) links 29/360 at 0.7 and 0/360 at 0.9;
+  its better top-1 there (222 at 0.7) comes mostly from colour layout, not from the inversion.
+- **So 0.9 is reachable only "white box".** With the generator's own weights, the starting noise
+  still carries about 13% of the source signal at t = 881, and that is enough. Without them, a 0.9 edit
+  keeps little more than a rough colour layout, and at a cut-off that keeps false links rare almost
+  nothing links. Inverting with each popular open model (SD 1.5, SDXL, SD 2.x, Flux) would extend the
+  white-box case; closed models cannot be inverted this way.
+- **Re-shares at 0.9 are still hard:** 5-7 of 60 linked after crop + shrink + JPEG, even with SD 1.5.
+- **False links: about 1 in 1,000 queries.** 4 of 4,000 test queries (4 of 2,000 photos) linked to a
+  registered photo they did not come from, with a registry of 500. That is the rate the cut-off was
+  set for (zero false links on 1,000 calibration queries); it is far from the 1 in 100,000 target and
+  will grow with the registry, so a fingerprint link stays "likely derived", never proof.
+- **The pHash default in `trace()` looks too loose.** On these fresh negatives pHash's margin cut-off
+  came out at 28 of 256 bits (0.219), above the 17-bit default, so that default would wrongly link at
+  least one of the 1,000 calibration queries. It should be raised or re-measured on its own.
+- **Cost:** about 0.6 s of L4 GPU per query for the inversion, so this is a server-side check, not
+  something for every lookup.
+- Pilot (development set, same photos as the 10 Dec test):
+  [2026-12-10-ai-lineage-heavy-pilot.md](2026-12-10-ai-lineage-heavy-pilot.md). This run's sources,
+  seeds and negatives were never used to choose anything.

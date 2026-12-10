@@ -308,6 +308,17 @@ not obviously right for lineage. The 17-bit cut-off was chosen after seeing the 
 a larger fresh negative set is the next step. Report:
 [results/2026-12-10-ai-lineage.md](results/2026-12-10-ai-lineage.md).
 
+**Heavy edits (10 Dec 2026, `scripts/eval_lineage_heavy.py`).** img2img at strength 0.7 / 0.9 starts
+from sqrt(a_t) * source + noise with sqrt(a_t) = 0.31 / 0.13, so the source is still in the starting
+latent. DDIM inversion (empty prompt, no guidance) of the AI image back to t = 481 / 681 / 881,
+correlated with each registered photo's VAE latent, finds it; fused with an 8x8 and 16x16 Lab colour
+layout (z-scores per query, margin score) it was chosen on a development set and then tested on fresh
+sources and 2,500 fresh unrelated photos. SD 1.5 edits: 348/360 linked at 0.7, 237/360 at 0.9 (pHash
+47 and 1). SDXL-Turbo edits traced with SD 1.5: 29/360 and 0/360. False links 4 of 4,000 test queries.
+CLIP, DINOv2 and a DINOv2 patch grid stayed weak. So: a strong white-box route for open models whose
+weights we hold, not a general answer; 0.9 without the model is out of reach. Reports:
+[pilot](results/2026-12-10-ai-lineage-heavy-pilot.md), [test](results/2026-12-10-ai-lineage-heavy-full.md).
+
 # How to proceed
 
 Ordered by what unblocks the most. Each step has an exit criterion so you know when to move on.
@@ -342,8 +353,9 @@ on a few thousand distractor images.
 *Exit:* ≥ 90% recall at < 1 false link per 100k candidates, with the numbers in this doc.
 
 **Step 4b — AI lineage.** *Prototype done 10 Dec 2026 (see AI lineage above):* `lineage.py`,
-15 tests, and a 60-photo Modal evaluation. Still open: (a) set the fingerprint cut-off on a few
-thousand fresh unrelated photos and report the false-link rate from those alone; (b) write a C2PA
+15 tests, and a 60-photo Modal evaluation. False-link rate on 2,000 fresh photos measured with the
+heavy-edit test (about 1 in 1,000 queries; still to repeat for the pHash default in `trace()` on its own).
+Still open: (a) optionally an inversion route in `trace()` per open model (SD 1.5 measured); (b) write a C2PA
 manifest with the source as an ingredient beside the stamp; (c) a lineage CLI command.
 *Exit:* a false-link rate measured on unseen negatives, with the numbers in this doc.
 
