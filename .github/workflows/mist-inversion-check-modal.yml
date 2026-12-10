@@ -1,0 +1,48 @@
+name: Mist inversion route check (Modal GPU + CPU)
+
+# Runs scripts/modal_inversion_check.py: checks the new trace() inversion route end to end on
+# one L4 (index 500 photos, trace 48 fresh queries) and times it on an 8-core CPU.
+# About 30 GPU-minutes and 30 CPU-minutes, under $1. Commits the report back to this branch.
+# Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
+on:
+  push:
+    branches: [lineage/sdxl-trace]
+    paths: [scripts/modal_inversion_check.py, src/mist2/inversion.py,
+            .github/workflows/mist-inversion-check-modal.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mist-inversion-check-modal
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q modal "numpy<2.1"
+      - name: Run on Modal
+        run: |
+          modal run scripts/modal_inversion_check.py \
+            --note "GitHub Actions run ${GITHUB_RUN_ID}, commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}."
+      - name: Job summary
+        if: always()
+        run: cat docs/results/*-inversion-check.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Commit report to this branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/results/*-inversion-check.*
+          git diff --cached --quiet && exit 0
+          git commit -m "results: inversion route check (run on Modal) [skip ci]"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
