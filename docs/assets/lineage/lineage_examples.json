@@ -1,0 +1,335 @@
+{
+ "meta": {
+  "generated_utc": "2026-12-10 13:13 UTC",
+  "registry_size": 500,
+  "registry_build_s": 289.1,
+  "adopt_cutoff": 1.967,
+  "prompt": "an oil painting, impressionist style",
+  "shared_as": "JPEG 75",
+  "gpu_seconds": 686,
+  "usd_l4_list": 0.15
+ },
+ "photos": {
+  "coffee": {
+   "stamp": {
+    "found": true,
+    "proven": true,
+    "route": "stamp",
+    "source": "coffee",
+    "chain_len": 2,
+    "note": "lineage stamp verified via watermark; false-accept bound 6.0e-07 (two keys tried)"
+   },
+   "cases": [
+    {
+     "case": "SD 1.5, 0.3",
+     "model": "sd15",
+     "strength": 0.3,
+     "trace": {
+      "found": true,
+      "proven": false,
+      "route": "embedding",
+      "method": "phash",
+      "source": "coffee",
+      "score": 0.562
+     },
+     "inversion": {
+      "top1": "coffee",
+      "margin": 9.363,
+      "linked": true,
+      "wrong_link": false
+     }
+    },
+    {
+     "case": "SD 1.5, 0.5",
+     "model": "sd15",
+     "strength": 0.5,
+     "trace": {
+      "found": true,
+      "proven": false,
+      "route": "embedding",
+      "method": "phash",
+      "source": "coffee",
+      "score": 0.688
+     },
+     "inversion": {
+      "top1": "coffee",
+      "margin": 8.471,
+      "linked": true,
+      "wrong_link": false
+     }
+    },
+    {
+     "case": "SD 1.5, 0.7",
+     "model": "sd15",
+     "strength": 0.7,
+     "trace": {
+      "found": true,
+      "proven": false,
+      "route": "embedding",
+      "method": "phash",
+      "source": "coffee",
+      "score": 0.406
+     },
+     "inversion": {
+      "top1": "coffee",
+      "margin": 7.118,
+      "linked": true,
+      "wrong_link": false
+     }
+    },
+    {
+     "case": "SD 1.5, 0.9",
+     "model": "sd15",
+     "strength": 0.9,
+     "trace": {
+      "found": false,
+      "proven": false,
+      "route": null,
+      "method": null,
+      "source": null,
+      "score": 0.031
+     },
+     "inversion": {
+      "top1": "coffee",
+      "margin": 3.005,
+      "linked": true,
+      "wrong_link": false
+     }
+    },
+    {
+     "case": "SDXL-Turbo, 0.7",
+     "model": "sdxl-turbo",
+     "strength": 0.7,
+     "trace": {
+      "found": false,
+      "proven": false,
+      "route": null,
+      "method": null,
+      "source": null,
+      "score": 0.031
+     },
+     "inversion": {
+      "top1": "coffee",
+      "margin": 1.283,
+      "linked": false,
+      "wrong_link": false
+     }
+    }
+   ]
+  },
+  "chelsea": {
+   "stamp": {
+    "found": true,
+    "proven": true,
+    "route": "stamp",
+    "source": "chelsea",
+    "chain_len": 2,
+    "note": "lineage stamp verified via watermark; false-accept bound 6.0e-07 (two keys tried)"
+   },
+   "cases": [
+    {
+     "case": "SD 1.5, 0.3",
+     "model": "sd15",
+     "strength": 0.3,
+     "trace": {
+      "found": true,
+      "proven": false,
+      "route": "embedding",
+      "method": "phash",
+      "source": "chelsea",
+      "score": 0.438
+     },
+     "inversion": {
+      "top1": "chelsea",
+      "margin": 12.771,
+      "linked": true,
+      "wrong_link": false
+     }
+    },
+    {
+     "case": "SD 1.5, 0.5",
+     "model": "sd15",
+     "strength": 0.5,
+     "trace": {
+      "found": true,
+      "proven": false,
+      "route": "embedding",
+      "method": "phash",
+      "source": "chelsea",
+      "score": 0.719
+     },
+     "inversion": {
+      "top1": "chelsea",
+      "margin": 11.585,
+      "linked": true,
+      "wrong_link": false
+     }
+    },
+    {
+     "case": "SD 1.5, 0.7",
+     "model": "sd15",
+     "strength": 0.7,
+     "trace": {
+      "found": true,
+      "proven": false,
+      "route": "embedding",
+      "method": "phash",
+      "source": "chelsea",
+      "score": 0.281
+     },
+     "inversion": {
+      "top1": "chelsea",
+      "margin": 8.323,
+      "linked": true,
+      "wrong_link": false
+     }
+    },
+    {
+     "case": "SD 1.5, 0.9",
+     "model": "sd15",
+     "strength": 0.9,
+     "trace": {
+      "found": false,
+      "proven": false,
+      "route": null,
+      "method": null,
+      "source": null,
+      "score": 0.094
+     },
+     "inversion": {
+      "top1": "chelsea",
+      "margin": 3.155,
+      "linked": true,
+      "wrong_link": false
+     }
+    },
+    {
+     "case": "SDXL-Turbo, 0.7",
+     "model": "sdxl-turbo",
+     "strength": 0.7,
+     "trace": {
+      "found": false,
+      "proven": false,
+      "route": null,
+      "method": null,
+      "source": null,
+      "score": 0.031
+     },
+     "inversion": {
+      "top1": "chelsea",
+      "margin": 0.133,
+      "linked": false,
+      "wrong_link": false
+     }
+    }
+   ]
+  },
+  "rocket": {
+   "stamp": {
+    "found": true,
+    "proven": true,
+    "route": "stamp",
+    "source": "rocket",
+    "chain_len": 2,
+    "note": "lineage stamp verified via watermark; false-accept bound 6.0e-07 (two keys tried)"
+   },
+   "cases": [
+    {
+     "case": "SD 1.5, 0.3",
+     "model": "sd15",
+     "strength": 0.3,
+     "trace": {
+      "found": true,
+      "proven": false,
+      "route": "embedding",
+      "method": "phash",
+      "source": "rocket",
+      "score": 0.562
+     },
+     "inversion": {
+      "top1": "rocket",
+      "margin": 9.084,
+      "linked": true,
+      "wrong_link": false
+     }
+    },
+    {
+     "case": "SD 1.5, 0.5",
+     "model": "sd15",
+     "strength": 0.5,
+     "trace": {
+      "found": true,
+      "proven": false,
+      "route": "embedding",
+      "method": "phash",
+      "source": "rocket",
+      "score": 0.688
+     },
+     "inversion": {
+      "top1": "rocket",
+      "margin": 8.26,
+      "linked": true,
+      "wrong_link": false
+     }
+    },
+    {
+     "case": "SD 1.5, 0.7",
+     "model": "sd15",
+     "strength": 0.7,
+     "trace": {
+      "found": true,
+      "proven": false,
+      "route": "embedding",
+      "method": "phash",
+      "source": "rocket",
+      "score": 0.328
+     },
+     "inversion": {
+      "top1": "rocket",
+      "margin": 6.982,
+      "linked": true,
+      "wrong_link": false
+     }
+    },
+    {
+     "case": "SD 1.5, 0.9",
+     "model": "sd15",
+     "strength": 0.9,
+     "trace": {
+      "found": false,
+      "proven": false,
+      "route": null,
+      "method": null,
+      "source": null,
+      "score": 0.0
+     },
+     "inversion": {
+      "top1": "rocket",
+      "margin": 3.84,
+      "linked": true,
+      "wrong_link": false
+     }
+    },
+    {
+     "case": "SDXL-Turbo, 0.7",
+     "model": "sdxl-turbo",
+     "strength": 0.7,
+     "trace": {
+      "found": false,
+      "proven": false,
+      "route": null,
+      "method": null,
+      "source": null,
+      "score": 0.0
+     },
+     "inversion": {
+      "top1": "another photo",
+      "margin": 0.188,
+      "linked": false,
+      "wrong_link": false
+     }
+    }
+   ]
+  }
+ }
+}
