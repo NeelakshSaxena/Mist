@@ -314,7 +314,25 @@ queries and checked on 4,000 others (4 false links, about 1 in 1,000):
 | SDXL-Turbo edit, inversion with SD 1.5 + colour layout | 29 | 0 |
 
 Reports: [pilot](docs/results/2026-12-10-ai-lineage-heavy-pilot.md),
-[fresh test set](docs/results/2026-12-10-ai-lineage-heavy-full.md). Not wired into `trace()` yet.
+[fresh test set](docs/results/2026-12-10-ai-lineage-heavy-full.md).
+
+This is now an optional third route in `trace()` ([`src/mist2/inversion.py`](src/mist2/inversion.py)).
+It runs only when no stamp and no fingerprint matched, so ordinary traces stay fast:
+
+```python
+from src.mist2 import inversion
+inv = inversion.InversionIndex(reg)          # SDXL on only with a CUDA GPU of 10 GB or more
+inv.add([image_id], [photo_bgr])             # once per registered photo, stored in the registry
+t = lineage.trace(found_bgr, embed_key, reg, inversion=inv)
+print(t.found, t.source_id, t.method)        # e.g. True 42 inversion(sd15+sdxl)
+```
+
+With a big enough GPU it also inverts through SDXL 1.0 and keeps the better of the two scores,
+which in the [SDXL test](docs/results/2026-12-10-ai-lineage-sdxl.md) raised SDXL-Turbo edits at
+strength 0.7 from 31 to 172 of 360 with no false links in 1,800 test queries, at the cost of
+fewer SD 1.5 strength-0.9 links (239 to 211). Its cut-offs were measured with 500 registered
+photos; re-measure them for a much bigger registry. See
+[Running the inversion route on your own machine](#running-the-inversion-route-on-your-own-machine).
 
 What this does not do: it needs the generating model's weights (closed models cannot be inverted),
 it costs about 0.6 s of GPU per query, and at 1 false link in 1,000 a match is "likely made from",

@@ -25,8 +25,9 @@ SDXL is on by default only with a CUDA GPU of at least 10 GB; elsewhere it is of
 asked for, and if its weights cannot be loaded the index falls back to SD 1.5 only.
 
 Images are centre-cropped to a square and resized to 512 x 512 on both sides (the tests
-used square 512 x 512 photos).  Each registered photo stores about 1 MB of features
-(2 MB with SDXL) in the registry's SQLite file, table `inversion_features`.
+used square 512 x 512 photos).  Each registered photo stores about 0.5 MB of features
+(1 MB with SDXL) in the registry's SQLite file, table `inversion_features`, and the index keeps
+them in memory (fp16) for the search.
 """
 from __future__ import annotations
 
@@ -154,10 +155,12 @@ class _Models:
         from diffusers import AutoencoderKL, DDIMScheduler, UNet2DConditionModel
         from transformers import CLIPTextModel, CLIPTokenizer
         t = self.torch
-        vae = AutoencoderKL.from_pretrained(SD15, subfolder="vae", torch_dtype=self.dtype).to(self.device)
-        unet = UNet2DConditionModel.from_pretrained(SD15, subfolder="unet", torch_dtype=self.dtype).to(self.device)
+        # fp16 weight files everywhere (half the download), cast to fp32 off CUDA
+        kw = {"variant": "fp16", "torch_dtype": self.dtype}
+        vae = AutoencoderKL.from_pretrained(SD15, subfolder="vae", **kw).to(self.device)
+        unet = UNet2DConditionModel.from_pretrained(SD15, subfolder="unet", **kw).to(self.device)
         tok = CLIPTokenizer.from_pretrained(SD15, subfolder="tokenizer")
-        te = CLIPTextModel.from_pretrained(SD15, subfolder="text_encoder", torch_dtype=self.dtype).to(self.device)
+        te = CLIPTextModel.from_pretrained(SD15, subfolder="text_encoder", **kw).to(self.device)
         sch = DDIMScheduler.from_pretrained(SD15, subfolder="scheduler")
         with t.inference_mode():
             ids = tok([""], padding="max_length", max_length=tok.model_max_length, return_tensors="pt").input_ids
@@ -173,8 +176,9 @@ class _Models:
         from diffusers import AutoencoderKL, EulerDiscreteScheduler, UNet2DConditionModel
         from transformers import CLIPTextModel, CLIPTextModelWithProjection, CLIPTokenizer
         t = self.torch
-        vae = AutoencoderKL.from_pretrained(SDXL_AUX, subfolder="vae", torch_dtype=t.float32).to(self.device)
-        # fp16 weights (about 5 GB download), cast to fp32 off CUDA
+        # the SDXL VAE overflows in fp16, so it always runs in fp32 (from the fp16 weight file)
+        vae = AutoencoderKL.from_pretrained(SDXL_AUX, subfolder="vae", variant="fp16",
+                                            torch_dtype=t.float32).to(self.device)
         unet = UNet2DConditionModel.from_pretrained(SDXL_BASE, subfolder="unet", variant="fp16",
                                                     torch_dtype=self.dtype).to(self.device)
         sch = EulerDiscreteScheduler.from_pretrained(SDXL_AUX, subfolder="scheduler")
@@ -183,7 +187,8 @@ class _Models:
             for sub_tok, sub_te, cls in (("tokenizer", "text_encoder", CLIPTextModel),
                                          ("tokenizer_2", "text_encoder_2", CLIPTextModelWithProjection)):
                 tok = CLIPTokenizer.from_pretrained(SDXL_AUX, subfolder=sub_tok)
-                te = cls.from_pretrained(SDXL_AUX, subfolder=sub_te, torch_dtype=self.dtype).to(self.device)
+                te = cls.from_pretrained(SDXL_AUX, subfolder=sub_te, variant="fp16",
+                                         torch_dtype=self.dtype).to(self.device)
                 ids = tok([""], padding="max_length", max_length=tok.model_max_length, truncation=True,
                           return_tensors="pt").input_ids.to(self.device)
                 out = te(ids, output_hidden_states=True)
@@ -368,11 +373,13 @@ class InversionIndex:
             qf.update(self._xl_query(q))
             specs.update({f"xl{t}{h}": f"xl_{'hp' if h else 'c'}" for t in XL_LEVELS for h in ("", "_hp")})
         out = {}
-        for m, rk in specs.items():
-            R = self.feats[rk].astype(np.float32)               # (N, V, d)
+        for rk in sorted(set(specs.values())):
+            R = self.feats[rk].astype(np.float32)               # (N, V, d), converted once per call
             n, V, d = R.shape
-            s = np.asarray(qf[m], np.float32) @ R.reshape(n * V, d).T
-            out[m] = s.reshape(len(q), n, V).max(-1)
+            R = R.reshape(n * V, d).T
+            for m in (m for m, r in specs.items() if r == rk):
+                s = np.asarray(qf[m], np.float32) @ R
+                out[m] = s.reshape(len(q), n, V).max(-1)
         return out
 
     def scores(self, imgs_bgr: list[np.ndarray]) -> np.ndarray:
