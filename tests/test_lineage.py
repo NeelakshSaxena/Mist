@@ -115,16 +115,19 @@ def test_embedding_route_when_stamp_is_gone(world):
     reg, _, idx, srcs = world
     # an unstamped AI-style copy of an *unwatermarked* render: only route B can link it
     unmarked = fake_ai_edit(cv2.GaussianBlur(srcs[0].image, (0, 0), 3))
-    t = L.trace(unmarked, KEY, reg, idx)
-    assert t.found and not t.proven and t.route == "embedding"
+    t = L.trace(unmarked, KEY, reg, idx, phash_threshold=None)
+    assert t.found and not t.proven and t.route == "embedding" and t.method == "phash"
     assert t.source_id == srcs[0].image_id and t.score >= idx.threshold
+    t2 = L.trace(unmarked, KEY, reg)                      # default: registry pHash, margin rule
+    assert t2.found and t2.method == "phash" and t2.source_id == srcs[0].image_id
 
 
 def test_unrelated_image_not_linked(world, photos):
     reg, _, idx, _ = world
     idx.threshold = 0.9
-    t = L.trace(photos[3], KEY, reg, idx)
+    t = L.trace(photos[3], KEY, reg, idx, phash_threshold=None)
     assert not t.found and t.candidates
+    assert not L.trace(photos[3], KEY, reg).found
 
 
 def test_index_persists_in_registry_file(tmp_path, photos):
@@ -154,6 +157,6 @@ def test_margin_ignores_own_recorded_copy(world):
     d = L.record_derivative(fake_ai_edit(srcs[0].image), srcs[0].image_id, KEY, owner, reg,
                             model="m", index=idx)
     # an unstamped look-alike of the recorded copy: copy and source are one root, not rivals
-    t = L.trace(cv2.GaussianBlur(d.image, (0, 0), 3), KEY, reg, idx)
+    t = L.trace(cv2.GaussianBlur(d.image, (0, 0), 3), KEY, reg, idx, phash_threshold=None)
     assert t.found and t.source_id == srcs[0].image_id
     assert len({c[0] for c in t.candidates}) == len(t.candidates)

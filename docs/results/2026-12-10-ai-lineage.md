@@ -96,6 +96,38 @@ Stamp strength 4.0-5.0, PSNR vs the AI output 41.2 dB on average; registry chain
 | sdxl-turbo@0.5/photo | 0/60 |
 | sdxl-turbo@0.5/oil | 0/60 |
 
+## What this means
+
+*Written after the run; the tables above are generated.*
+
+- **Cooperative lineage works where it should.** When the generator records its output with
+  `lineage.record_derivative()`, every copy shared as is or as JPEG 75 is *proven* to come from its
+  source (60/60). A small, cropped re-share loses the stamp (10/60), and one more img2img pass
+  removes it completely (0/60), but the fingerprint fallback then still finds the right source
+  (50/60 and 59/60), with no wrong answers.
+- **Without cooperation, the plain pHash beats CLIP and DINOv2.** img2img keeps the layout and
+  low frequencies of the photo, which is what pHash measures; CLIP and DINOv2 global embeddings
+  match *similar-looking* photos and lose to the 440 distractors (top-1 at SD 1.5 @ 0.5 "oil":
+  pHash 58/60, CLIP+DINOv2 26/60). This goes against the roadmap's assumption that a learned
+  descriptor would be stronger; for this use it is not, at least not as a global embedding.
+- **The cut-off matters more than the fingerprint.** pHash ranks the right source first almost
+  always up to strength 0.5, but an absolute-similarity cut-off strict enough to reject every
+  negative links only 28/60 at 0.5. Scoring *how far the best original leads the runner-up*
+  (margin) keeps most of them.
+- **False links are not solved yet.** With the margin cut-off taken from one half of the
+  negatives, the other half produced 12 false links on 4 of 80 photos (the reverse split: 0).
+  Raising it by a few bits to 17 of 256 (`lineage.PHASH_MARGIN_DEFAULT`) gives 0 false links on
+  all 160 negative photos (2,100 queries) and links, out of 60: SD 1.5 @ 0.3: 59 / 59;
+  @ 0.5: 54 photo, 52 oil (47 / 37 after re-share); @ 0.7: 17 / 12; SDXL-Turbo @ 0.5: 24 / 21.
+  That cut-off was chosen after seeing every negative, so it is not a measured false-link rate:
+  it needs thousands of fresh negatives before any claim.
+- **Strength 0.7 and above is mostly out of reach**, by any method here (top-1 at 0.9: 7/60 at best).
+- One untouched negative photo matched a registered photo strongly on DINOv2 (margin 0.65); it is
+  probably a near-duplicate scene in the Unsplash set, but the photos stay in the container, so
+  this is not checked.
+- The source photo's own Mist watermark was gone after every AI edit (0/60 in all ten settings),
+  which is why lineage cannot rest on it.
+
 ## Setup
 
 - photos: Unsplash Lite (research use, not redistributed), 512 x 512 centre crops; sources protected with `pipeline.protect` before the AI saw them

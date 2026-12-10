@@ -293,6 +293,19 @@ AI-generated image alone, you can go back to the original photo it was made from
 stamps the output with the source ID, writes the lineage record, and a test showing the finder recovers
 the source both from the stamp and, after JPEG + resize, from the fingerprint fallback.
 
+**Built and measured (10 Dec 2026).** `src/mist2/lineage.py`: `record_derivative()` registers the AI
+output as its own signed record with `derived_from`, model and prompt hash, and stamps it with its own
+ID under a separate lineage key (a second mark under the photo key interfered with the photo's kept
+mark). `trace()` reads the stamp, walks the `derived_from` chain to the original, and otherwise falls
+back to the registry's perceptual hash, linking only when the best original leads the runner-up by
+at least 17 of 256 bits. On 60 photos among 500 registered originals: stamped outputs are proven
+60/60 as is and after JPEG 75; after crop + shrink + JPEG or another img2img pass the fallback finds
+all 60 with no wrong answer. Without a stamp: 59/60 at strength 0.3, 52–54/60 at 0.5, 12–17/60 at
+0.7. The perceptual hash beat CLIP and DINOv2 global embeddings, so Step 4's "replace the hash" is
+not obviously right for lineage. The 17-bit cut-off was chosen after seeing the 160 negative photos;
+a larger fresh negative set is the next step. Report:
+[results/2026-12-10-ai-lineage.md](results/2026-12-10-ai-lineage.md).
+
 # How to proceed
 
 Ordered by what unblocks the most. Each step has an exit criterion so you know when to move on.

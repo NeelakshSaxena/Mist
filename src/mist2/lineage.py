@@ -37,6 +37,14 @@ from .registry import Registry
 
 LINEAGE_KIND = "ai_derivative"
 
+# Measured default for the fingerprint route (docs/results/2026-12-10-ai-lineage.md):
+# the registry's pHash, scored by how far the best original leads the runner-up.
+# 17 of 256 bits (score 17/128) gave 0 false links on 160 unrelated photos
+# (2,100 queries, many of them AI-edited) while linking 54 of 60 SD 1.5 img2img
+# copies at strength 0.5.  It was picked after seeing those negatives, so treat
+# it as a starting point and re-calibrate on a larger negative set.
+PHASH_MARGIN_DEFAULT = 17 / 128
+
 
 # ───────────────────────────── embedders ────────────────────────────────────
 
@@ -265,7 +273,7 @@ def _score(hits, margin: bool) -> float:
 
 def trace(img_bgr: np.ndarray, embed_key: bytes, reg: Registry,
           index: LineageIndex | None = None, k: int = 5,
-          phash_threshold: float | None = None, phash_margin: bool = False) -> Trace:
+          phash_threshold: float | None = PHASH_MARGIN_DEFAULT, phash_margin: bool = True) -> Trace:
     """Where did this image come from?
 
     1. Stamp: read the watermark (directly or via fingerprint + alignment);
