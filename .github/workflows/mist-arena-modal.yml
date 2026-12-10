@@ -1,7 +1,7 @@
 name: MIST-ARENA (Modal)
 
 # Runs scripts/modal_arena.py only when asked:
-#   * a push to arena/v0 whose commit message contains [arena:gpu]  -> CPU suites + GPU transfer test
+#   * a push to arena/v0 whose commit message contains [arena:gpu]  -> the run in .github/arena-run.env
 #   * a push to arena/v0 whose commit message contains [arena:cpu]  -> CPU suites only (no GPU)
 #   * workflow_dispatch with the inputs below
 # Ordinary pushes run nothing here. The GPU function has a hard timeout (see modal_arena.py).
@@ -53,8 +53,14 @@ jobs:
       - run: pip install -q modal "numpy<2.1" scipy opencv-python-headless
       - name: Run on Modal
         run: |
-          echo "GPU people: $GPU_IDS, models: $MODELS"
-          modal run scripts/modal_arena.py --gpu-ids "$GPU_IDS" --models "$MODELS" \
+          ARGS=(--gpu-ids "$GPU_IDS" --models "$MODELS")
+          if [[ "$GPU_IDS" != "0" && "${{ github.event_name }}" == "push" ]]; then
+            set -a; source .github/arena-run.env; set +a
+            ARGS=(--gpu-ids "$GPU_IDS" --models "$MODELS" --strengths "$STRENGTHS" --tag "$TAG")
+            [[ "$CPU_SUITES" == "0" ]] && ARGS+=(--no-cpu-suites)
+          fi
+          echo "modal run scripts/modal_arena.py ${ARGS[*]}"
+          modal run scripts/modal_arena.py "${ARGS[@]}" \
             --note "GitHub Actions run ${GITHUB_RUN_ID}, commit ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}."
       - name: Job summary
         if: always()

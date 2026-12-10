@@ -38,9 +38,9 @@ def environment() -> dict:
            "git_dirty": bool(_git("status", "--porcelain", "--untracked-files=no"))}
     try:
         import torch
-        env["torch"] = torch.__version__
+        env["torch"] = str(torch.__version__)   # TorchVersion would need torch to unpickle
         if torch.cuda.is_available():
-            env["gpu"] = torch.cuda.get_device_name(0)
+            env["gpu"] = str(torch.cuda.get_device_name(0))
     except Exception:  # noqa: BLE001
         pass
     return env

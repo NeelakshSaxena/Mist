@@ -31,7 +31,7 @@ class FakeGen:
         if spec["repo"].endswith("sd-turbo"):
             raise RuntimeError("simulated load failure")
 
-    def __call__(self, img, seed):
+    def __call__(self, img, seed, strength=0.5):
         return np.clip(img.astype(np.int16) + np.random.default_rng(seed).integers(-20, 20, img.shape),
                        0, 255).astype(np.uint8)
 
@@ -73,3 +73,32 @@ def test_budget_skips_models(monkeypatch):
     people = {f"p{i}": [f"p{i}a", f"p{i}b"] for i in range(3)}
     res = T.run(people, n_ids=3, models=("sdxl-turbo", "sd15"), budget_min=-1)
     assert res["skipped"] == ["sdxl-turbo", "sd15"] and not res["per_model"]
+
+
+def test_strength_sweep_and_cloak_cache(monkeypatch, tmp_path):
+    calls = []
+
+    class CountingProtector(FakeProtector):
+        def __call__(self, img):
+            calls.append(1)
+            return super().__call__(img)
+
+    monkeypatch.setattr(E, "FaceID", FakeFaceID)
+    monkeypatch.setattr(E, "Protector", CountingProtector)
+    monkeypatch.setattr(E, "face_crop", lambda p: np.full((512, 512, 3), 100 + 10 * int(p[1]), np.uint8))
+    monkeypatch.setattr(T, "Img2Img", FakeGen)
+    people = {f"p{i}": [f"p{i}a", f"p{i}b"] for i in range(3)}
+    kw = dict(n_ids=3, models=("sdxl-turbo",), strengths={"sdxl-turbo": [0.2, 0.3]}, cloak_cache=str(tmp_path))
+    r1 = T.run(people, **kw)
+    r2 = T.run(people, **kw)
+    assert len(calls) == 3 and r2["timing"]["cloaks_from_cache"] == 3
+    assert len(r1["per_model"]["sdxl-turbo"]["rows"]) == 3 * 4 * 2
+    S = T.summarise(r2)
+    assert {c["strength"] for c in S["models"]["sdxl-turbo"]["cells"]} == {0.2, 0.3}
+    assert "| 0.2 |" in T.report_md(S, r2, {"note": "", "gpu": "cpu", "date": "", "cost": ""})
+
+
+def test_turbo_steps_give_two_denoising_steps():
+    for s in (0.2, 0.25, 0.3, 0.4, 0.5):
+        assert int(T.n_steps(T.MODELS["sdxl-turbo"], s) * s) == 2
+    assert T.n_steps(T.MODELS["sd15"], 0.3) == 30

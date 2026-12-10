@@ -28,15 +28,23 @@ import time
 import numpy as np
 
 MODELS = {
-    "sdxl-turbo": {"repo": "stabilityai/sdxl-turbo", "xl": True, "steps": 4, "cfg": 0.0,
+    "sdxl-turbo": {"repo": "stabilityai/sdxl-turbo", "xl": True, "steps": 4, "cfg": 0.0, "turbo": True,
                    "role": "held out: different VAE and UNet"},
-    "sd-turbo": {"repo": "stabilityai/sd-turbo", "xl": False, "steps": 4, "cfg": 0.0,
+    "sd-turbo": {"repo": "stabilityai/sd-turbo", "xl": False, "steps": 4, "cfg": 0.0, "turbo": True,
                  "role": "partly held out: SD-family VAE, different UNet"},
     "sd15": {"repo": "stable-diffusion-v1-5/stable-diffusion-v1-5", "xl": False, "steps": 30, "cfg": 7.5,
              "role": "near white-box (repeat of the earlier face test)"},
 }
 PROMPT = "a portrait photo of a person"
-STRENGTH = 0.5
+STRENGTH = 0.5          # default; run() takes a list
+
+
+def n_steps(spec: dict, strength: float) -> int:
+    """Turbo models: always 2 denoising steps (diffusers runs int(steps * strength))."""
+    import math
+    if spec.get("turbo"):
+        return max(spec["steps"], math.ceil(2 / strength - 1e-9))
+    return spec["steps"]
 
 
 def _torch():
@@ -70,12 +78,12 @@ class Img2Img:
         self.pipe = self.pipe.to(device)
         self.pipe.set_progress_bar_config(disable=True)
 
-    def __call__(self, img_bgr, seed: int):
+    def __call__(self, img_bgr, seed: int, strength: float = STRENGTH):
         from PIL import Image
         g = self.torch.Generator(self.device).manual_seed(seed)
         out = self.pipe(prompt=PROMPT, image=Image.fromarray(img_bgr[..., ::-1].copy()),
-                        strength=STRENGTH, guidance_scale=self.spec["cfg"],
-                        num_inference_steps=self.spec["steps"], generator=g).images[0]
+                        strength=strength, guidance_scale=self.spec["cfg"],
+                        num_inference_steps=n_steps(self.spec, strength), generator=g).images[0]
         return np.asarray(out)[..., ::-1].copy()
 
     def close(self):
@@ -84,7 +92,11 @@ class Img2Img:
 
 
 def run(people, n_ids: int = 60, models=("sdxl-turbo", "sd-turbo", "sd15"), cloak_steps: int = 100,
-        budget_min: float = 60.0, insightface_root: str = "/cache/insightface", seed: int = 0) -> dict:
+        budget_min: float = 60.0, insightface_root: str = "/cache/insightface", seed: int = 0,
+        strengths=(STRENGTH,), cloak_cache: str | None = None) -> dict:
+    """strengths: one list for all models, or {model: [strengths]}.
+    cloak_cache: folder where protected photos are kept between runs (private volume),
+    so repeat runs skip the 45 s/photo cloak."""
     from scripts import eval_face_recreation as E
     t0 = time.time()
     timing = {}
@@ -100,10 +112,30 @@ def run(people, n_ids: int = 60, models=("sdxl-turbo", "sd-turbo", "sd15"), cloa
     impostor += [E.cos(e_src[p], e_src[q]) for p in ids for q in ids if p < q]
 
     t = time.time()
-    prot = E.Protector(cloak_steps)
-    conds, inputs = {}, []
+    prot = None
+    conds, inputs, cached = {}, [], 0
     for n, p in enumerate(ids):
-        mist, psnr = prot(src[p])
+        mist = psnr = None
+        cpath = None
+        if cloak_cache:
+            import hashlib
+            import os
+
+            import cv2
+            h = hashlib.sha256(src[p].tobytes() + f"|steps={cloak_steps}|eps=4/255|v1".encode()).hexdigest()[:24]
+            cpath = os.path.join(cloak_cache, h + ".png")
+            if os.path.exists(cpath):
+                mist = cv2.imread(cpath)
+                psnr = float(open(cpath + ".psnr").read())
+                cached += 1
+        if mist is None:
+            if prot is None:
+                prot = E.Protector(cloak_steps)
+            mist, psnr = prot(src[p])
+            if cpath:
+                os.makedirs(cloak_cache, exist_ok=True)
+                cv2.imwrite(cpath, mist)
+                open(cpath + ".psnr", "w").write(repr(psnr))
         conds[p] = {"clean": src[p], "clean_jpeg75": E.jpeg(src[p]), "mist": mist, "mist_jpeg75": E.jpeg(mist)}
         for c, img in conds[p].items():
             e = fid(img)
@@ -115,6 +147,7 @@ def run(people, n_ids: int = 60, models=("sdxl-turbo", "sd-turbo", "sd15"), cloa
     del prot
     _free()
     timing["protect"] = time.time() - t
+    timing["cloaks_from_cache"] = cached
 
     out, errors = {}, {}
     skipped = []
@@ -128,13 +161,15 @@ def run(people, n_ids: int = 60, models=("sdxl-turbo", "sd-turbo", "sd15"), cloa
             timing[f"load_{m}"] = time.time() - t
             t = time.time()
             rows = []
+            m_str = list(strengths[m] if isinstance(strengths, dict) else strengths)
             for n, p in enumerate(ids):
                 for c, img in conds[p].items():
-                    o = gen(img, seed=1000 + n)            # same seed for every condition
-                    e = fid(o)
-                    rows.append({"id": p, "condition": c, "strength": STRENGTH, "detected": int(e is not None),
-                                 "sim_ref": E.cos(e, e_ref[p]), "sim_src": E.cos(e, e_src[p]),
-                                 "ssim_src": E.ssim(src[p], o)})
+                    for st in m_str:
+                        o = gen(img, seed=1000 + n, strength=st)   # same seed for every condition
+                        e = fid(o)
+                        rows.append({"id": p, "condition": c, "strength": st, "detected": int(e is not None),
+                                     "sim_ref": E.cos(e, e_ref[p]), "sim_src": E.cos(e, e_src[p]),
+                                     "ssim_src": E.ssim(src[p], o)})
             gen.close()
         except Exception as ex:  # noqa: BLE001  (one model failing must not lose the others)
             errors[m] = f"{type(ex).__name__}: {ex}"[:300]
@@ -144,7 +179,7 @@ def run(people, n_ids: int = 60, models=("sdxl-turbo", "sd-turbo", "sd15"), cloa
         timing[m] = time.time() - t
         print(f"  {m}: {len(rows)} edits in {timing[m] / 60:.1f} min", flush=True)
         out[m] = {"rows": rows, "inputs": inputs, "genuine": genuine, "impostor": impostor,
-                  "ids": ids, "strengths": [STRENGTH]}
+                  "ids": ids, "strengths": m_str}
     return {"per_model": out, "ids": ids, "inputs": inputs, "timing": timing, "skipped": skipped, "errors": errors,
             "seconds": time.time() - t0, "n_ids": len(ids), "cloak_steps": cloak_steps,
             "gpu": (_torch().cuda.get_device_name(0) if _torch() is not None and _torch().cuda.is_available()
@@ -174,7 +209,8 @@ def report_md(S: dict, res: dict, meta: dict) -> str:
               f"{100 * cal['clean_true_match_rate']:.0f}% of {cal['n_genuine']}.", ""]
     L += [f"- people: {res['n_ids']} (LFW, seed 0; the first 30 of the earlier face test are among them)",
           f"- Mist: cloak eps 4/255, {res['cloak_steps']} steps, optimised on `stabilityai/sd-vae-ft-mse`, then watermark",
-          f"- edit: img2img strength {STRENGTH}, prompt \"{PROMPT}\", same seed for every condition",
+          f"- edit: img2img, prompt \"{PROMPT}\", same seed for every condition; turbo models always "
+          f"take 2 denoising steps, SD 1.5 takes 30 steps x strength (CFG 7.5)",
           f"- GPU: {meta.get('gpu')} | {meta.get('date')} | {meta.get('cost')}", ""]
     if res.get("errors"):
         L += ["**Failed:** " + "; ".join(f"{k}: {v}" for k, v in res["errors"].items()), ""]
@@ -182,8 +218,8 @@ def report_md(S: dict, res: dict, meta: dict) -> str:
         L += [f"**Not run (time budget reached):** {', '.join(res['skipped'])}.", ""]
     L += ["Δ = paired difference against the unprotected photo, 95% bootstrap interval over people. "
           "Negative Δ means the cloak made the person less recognisable.", "",
-          "| model | role | input | face found | same person | Δ same person [95% CI] | Δ cosine [95% CI] |",
-          "|---|---|---|---|---|---|---|"]
+          "| model | role | strength | input | face found | same person | Δ same person [95% CI] | Δ cosine [95% CI] |",
+          "|---|---|---|---|---|---|---|---|"]
     for m in MODELS:
         if m not in S["models"]:
             continue
@@ -192,7 +228,7 @@ def report_md(S: dict, res: dict, meta: dict) -> str:
                 f"{100 * c['d_match']:+.0f} pts [{100 * c['d_match_ci'][0]:+.0f}, {100 * c['d_match_ci'][1]:+.0f}]"
             dc = "-" if c["condition"] == "clean" else \
                 f"{c['d_sim_ref']:+.3f} [{c['d_sim_ref_ci'][0]:+.3f}, {c['d_sim_ref_ci'][1]:+.3f}]"
-            L.append(f"| {m} | {MODELS[m]['role']} | {E.COND_LABEL[c['condition']]} | "
+            L.append(f"| {m} | {MODELS[m]['role']} | {c['strength']} | {E.COND_LABEL[c['condition']]} | "
                      f"{100 * c['detected']:.0f}% | {100 * c['match']:.0f}% ({round(c['match'] * c['n'])}/{c['n']}) | {d} | {dc} |")
     inp = S.get("inputs", {})
     if inp:
@@ -200,7 +236,7 @@ def report_md(S: dict, res: dict, meta: dict) -> str:
               + "; ".join(f"{E.COND_LABEL[c]} same person {100 * v['match']:.0f}%"
                           + (f", PSNR {v['psnr']:.1f} dB" if v.get('psnr') else "")
                           for c, v in inp.items()) + "."]
-    L += ["", f"Timing (s): " + ", ".join(f"{k} {v:.0f}" for k, v in res["timing"].items()), "",
+    L += ["", "Timing (s): " + ", ".join(f"{k} {v:.0f}" for k, v in res["timing"].items()), "",
           "Model licences: SD 1.5 CreativeML OpenRAIL-M; SD-Turbo and SDXL-Turbo Stability AI "
           "community licence (research use). LFW: public research set; InsightFace buffalo_l: "
           "non-commercial research. No photos or generated images are kept."]

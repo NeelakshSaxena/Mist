@@ -46,6 +46,32 @@ start if they fail. The GPU function has a hard 80-minute Modal timeout, and the
 stops starting new models after 62 minutes, still returning what it has. Held-out models
 run first. At Modal's L4 list price that caps the GPU part at about $1.10.
 
+## First results (December 10, 2026, single runs, experimental)
+
+**Watermark and finder on 124 real photos** ([`2026-12-10-arena-cpu.md`](results/2026-12-10-arena-cpu.md)):
+no unmarked photo was ever verified (0/124 per transform, so at most about 2%), and no
+unregistered photo was flagged by the finder (0/52, at most about 6%). The watermark
+alone survives JPEG down to quality 50, resizing, light blur, colour changes and the
+re-share pipelines (97-100%), is weaker after WebP 60 (87%) and blur sigma 2 (60%),
+and fails on any crop, rotation or flip. The finder recovers all of those through its
+fingerprint-and-align route: every registered photo was found under every transform,
+and verified by watermark in 64-100% of cases.
+
+**Cloak transfer, faces** ([`2026-12-10-arena-transfer.md`](results/2026-12-10-arena-transfer.md),
+60 LFW people, img2img strength 0.5):
+
+| model | unprotected: same person | Mist: change | Mist then JPEG-75: change |
+|---|---|---|---|
+| SD 1.5 (near white-box) | 78% | −37 pts [−48, −25] | −13 pts [−25, −3] |
+| SD-Turbo (SD-family VAE, different UNet) | 58% | −27 pts [−40, −13] | −12 pts [−22, −3] |
+| SDXL-Turbo (different VAE and UNet) | 10% | +0 pts [−8, +8] | +2 pts [−7, +10] |
+
+The SD 1.5 effect repeats the earlier 30-person test (−47 pts then; the intervals overlap).
+It carries over to SD-Turbo, at a smaller size. **SDXL-Turbo tells us nothing yet:** at
+strength 0.5 it loses the person from unprotected photos by itself (10%), so there is no
+recognition left for the cloak to remove. A second run at lower strengths
+(`.github/arena-run.env`) asks the question where SDXL-Turbo still keeps the face.
+
 ## Also in this branch
 
 * `fingerprint.HashIndex.add` was quadratic (it copied the whole matrix on each add). With

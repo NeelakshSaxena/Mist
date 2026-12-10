@@ -25,7 +25,7 @@ import modal
 REPO = pathlib.Path(__file__).resolve().parents[1]
 GPU = os.environ.get("MIST_MODAL_GPU", "L4")
 L4_USD_PER_HOUR = 0.80
-GPU_TIMEOUT_MIN = 80
+GPU_TIMEOUT_MIN = int(os.environ.get("ARENA_GPU_TIMEOUT_MIN", "80"))
 BUDGET_MIN = 62          # stop starting new models after this many minutes
 
 image = (
@@ -93,9 +93,11 @@ def _fetch_photos(dst: str, n_unsplash: int) -> dict:
 
 
 @app.function(cpu=4, memory=8192, timeout=3600, volumes={"/cache": cache})
-def arena_cpu(n_unsplash: int, transforms: list) -> dict:
+def arena_cpu(n_unsplash: int, transforms: list, commit: str = "") -> dict:
     """Watermark and finder suites on Kodak 24 + Unsplash Lite photos (CPU only)."""
     _env()
+    if commit:
+        os.environ["GITHUB_SHA"] = commit
     import subprocess
     subprocess.run(["python", "-m", "pytest", "-q", "tests/test_arena.py"], check=True)
     got = _fetch_photos("/tmp/photos", n_unsplash)
@@ -147,18 +149,24 @@ def prepare(models: list) -> dict:
 
 
 @app.function(gpu=GPU, cpu=4, memory=24576, timeout=GPU_TIMEOUT_MIN * 60, volumes={"/cache": cache})
-def run_transfer(n_ids: int, models: list, cloak_steps: int) -> dict:
+def run_transfer(n_ids: int, models: list, cloak_steps: int, strengths) -> dict:
     _env()
     cache.reload()
     os.environ["HF_HUB_OFFLINE"] = "1"      # weights were fetched on CPU; never download on the GPU
     from scripts import arena_transfer as T
     from scripts import eval_face_recreation as E
-    return T.run(E.load_lfw("/cache/lfw"), n_ids, tuple(models), cloak_steps, budget_min=BUDGET_MIN)
+    # Protected photos are kept in this private volume so later runs skip the cloak (about 45 s each).
+    res = T.run(E.load_lfw("/cache/lfw"), n_ids, tuple(models), cloak_steps, budget_min=BUDGET_MIN,
+                strengths=strengths, cloak_cache="/cache/arena_cloaks")
+    cache.commit()
+    return res
 
 
 @app.local_entrypoint()
 def main(gpu_ids: int = 60, models: str = "sdxl-turbo sd-turbo sd15", cloak_steps: int = 100,
-         n_unsplash: int = 100, cpu_suites: bool = True, out: str = "docs/results", note: str = ""):
+         strengths: str = "0.5", n_unsplash: int = 100, cpu_suites: bool = True, tag: str = "",
+         out: str = "docs/results", note: str = ""):
+    """strengths: "0.5" for every model, or per model: "sdxl-turbo=0.2,0.3 sd-turbo=0.3"."""
     import sys
     sys.path.insert(0, str(REPO))
     from src.mist2.arena.transforms import TRANSFORMS
@@ -166,10 +174,17 @@ def main(gpu_ids: int = 60, models: str = "sdxl-turbo sd-turbo sd15", cloak_step
     date = dt.datetime.utcnow().strftime("%Y-%m-%d")
     os.makedirs(out, exist_ok=True)
     mlist = models.split()
-    cpu_job = arena_cpu.spawn(n_unsplash, list(TRANSFORMS)) if cpu_suites else None
+    if "=" in strengths:
+        st = {k: [float(x) for x in v.split(",")] for k, v in (w.split("=") for w in strengths.split())}
+        mlist = [m for m in mlist if m in st]
+    else:
+        st = [float(x) for x in strengths.replace(",", " ").split()]
+    suffix = f"-{tag}" if tag else ""
+    commit = os.environ.get("GITHUB_SHA", "")
+    cpu_job = arena_cpu.spawn(n_unsplash, list(TRANSFORMS), commit) if cpu_suites else None
     if gpu_ids:
         print("prepare:", prepare.remote(mlist), flush=True)
-        res = run_transfer.remote(gpu_ids, mlist, cloak_steps)
+        res = run_transfer.remote(gpu_ids, mlist, cloak_steps, st)
         from scripts import arena_transfer as T
         S = T.summarise(res)
         mins = res["seconds"] / 60
@@ -179,11 +194,11 @@ def main(gpu_ids: int = 60, models: str = "sdxl-turbo sd-turbo sd15", cloak_step
                         "charges not included)"}
         md = T.report_md(S, res, meta)
         idmap = {p: i + 1 for i, p in enumerate(res["ids"])}
-        keep = {"meta": meta, "summary": S, "timing": res["timing"], "skipped": res["skipped"], "errors": res.get("errors"),
+        keep = {"meta": meta, "summary": S, "timing": res["timing"], "skipped": res["skipped"], "errors": res.get("errors"), "strengths": st,
                 "rows": {m: [{**r, "id": idmap[r["id"]]} for r in v["rows"]] for m, v in res["per_model"].items()},
                 "inputs": [{**r, "id": idmap[r["id"]]} for r in res["inputs"]]}
-        pathlib.Path(out, f"{date}-arena-transfer.md").write_text(md, encoding="utf-8")
-        pathlib.Path(out, f"{date}-arena-transfer.json").write_text(json.dumps(keep, indent=1, default=float),
+        pathlib.Path(out, f"{date}-arena-transfer{suffix}.md").write_text(md, encoding="utf-8")
+        pathlib.Path(out, f"{date}-arena-transfer{suffix}.json").write_text(json.dumps(keep, indent=1, default=float),
                                                                     encoding="utf-8")
         print(md)
     if cpu_job is not None:
@@ -192,10 +207,10 @@ def main(gpu_ids: int = 60, models: str = "sdxl-turbo sd-turbo sd15", cloak_step
               f"Photos: {c['photos']['kodak']} Kodak + {c['photos']['unsplash']} Unsplash Lite, each its own "
               "group, resized to 512x512. **Status: experimental.**\n\n"
               + "\n".join(c[s]["md"] for s in ("watermark", "finder")))
-        pathlib.Path(out, f"{date}-arena-cpu.md").write_text(md, encoding="utf-8")
-        pathlib.Path(out, f"{date}-arena-cpu.json").write_text(
+        pathlib.Path(out, f"{date}-arena-cpu{suffix}.md").write_text(md, encoding="utf-8")
+        pathlib.Path(out, f"{date}-arena-cpu{suffix}.json").write_text(
             json.dumps({s: c[s]["result"] for s in ("watermark", "finder")}, indent=1, default=float),
             encoding="utf-8")
-        pathlib.Path(out, f"{date}-arena-cpu.manifest.json").write_text(
+        pathlib.Path(out, f"{date}-arena-cpu{suffix}.manifest.json").write_text(
             json.dumps(c["watermark"]["manifest"], indent=1), encoding="utf-8")
         print(md)
