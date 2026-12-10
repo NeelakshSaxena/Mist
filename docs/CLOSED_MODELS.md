@@ -73,11 +73,11 @@ SD-Turbo), so it is honest about what Mist would face. Code: `scripts/eval_linea
 
 ## 3. Results (Modal run, 10 Dec 2026)
 
-Setup: 60 registered photos, each edited by SD-Turbo and SDXL-Turbo at strength 0.7 and 0.9
-(photo and oil-painting prompts, plain / JPEG 75 / re-shared), 2,700 unrelated negatives. The
-fusion was chosen on sources 0-29 and is reported on sources 30-59 only; the cut-off was set on
-300 calibration negatives and false links are counted on 900 held-out ones (twice per query
-setting, 1,800 in all). Full tables: `docs/results/2026-12-10-ai-lineage-closed.md`.
+Setup: 60 registered photos (in a 500-photo registry), each edited by SD-Turbo and SDXL-Turbo
+at strength 0.7 and 0.9 (photo and oil-painting prompts, plain / JPEG 75 / re-shared), and 1,200
+unrelated photos shared once AI-edited and once untouched. The fusion was chosen on sources 0-29
+and is reported on sources 30-59 only; 300 unrelated photos set the cut-off and the other 900
+count false links (1,800 test queries). Full tables: `docs/results/2026-12-10-ai-lineage-closed.md`.
 
 Linked at the cut-off (true photo ranked #1 and above the threshold), test half, 180 queries per
 column, with top-1 rank in brackets:
@@ -112,4 +112,4 @@ the scripts as an experiment and the images as an illustration only. The edge-ma
 a small, uncertain gain (13 more links on SDXL-Turbo 0.7, 2 more false links) and could be
 re-tested later on its own. The C2PA route needs one real edited file from each app to settle.
 
-Cost: about $3.50 of Modal credit (smoke run $0.21, full run $3.31, 264 GPU-minutes on A10G).
+Cost: about $3.50 of Modal credit (smoke run $0.21, full run $3.31, about 264 GPU-minutes on an L4).
