@@ -355,7 +355,7 @@ on a few thousand distractor images.
 **Step 4b — AI lineage.** *Prototype done 10 Dec 2026 (see AI lineage above):* `lineage.py`,
 15 tests, and a 60-photo Modal evaluation. False-link rate on 2,000 fresh photos measured with the
 heavy-edit test (about 1 in 1,000 queries; still to repeat for the pHash default in `trace()` on its own).
-Still open: (a) optionally an inversion route in `trace()` per open model (SD 1.5 measured); (b) write a C2PA
+Still open: (a) optionally an inversion route in `trace()` per open model (SD 1.5 measured); (a2) raise or re-measure the 17-bit pHash default, since the fresh-photo test put the safe cut-off at 28 bits; (b) write a C2PA
 manifest with the source as an ingredient beside the stamp; (c) a lineage CLI command.
 *Exit:* a false-link rate measured on unseen negatives, with the numbers in this doc.
 

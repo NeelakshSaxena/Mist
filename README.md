@@ -312,6 +312,12 @@ queries and checked on 4,000 others (4 false links, about 1 in 1,000):
 Reports: [pilot](docs/results/2026-12-10-ai-lineage-heavy-pilot.md),
 [fresh test set](docs/results/2026-12-10-ai-lineage-heavy-full.md). Not wired into `trace()` yet.
 
+What this does not do: it needs the generating model's weights (closed models cannot be inverted),
+it costs about 0.6 s of GPU per query, and at 1 false link in 1,000 a match is "likely made from",
+not proof (the goal is under 1 in 100,000). After a heavy edit plus crop, resize and re-save it
+traced only 5–7 of 60 at strength 0.9. The same test put the safe pHash cut-off at 28 bits on fresh
+photos, so the 17-bit default in `trace()` is too loose and needs re-measuring.
+
 ## What works today
 
 **Works and is tested**
