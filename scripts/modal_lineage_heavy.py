@@ -208,6 +208,8 @@ def main(phase: str = "pilot", out: str = "docs/results", note: str = "", n_shar
             stat_choice = {m: max(H.STATS, key=lambda s: (P["analysis"]["methods"][m][s]["linked_total"],
                                                          -P["analysis"]["methods"][m][s]["test_false_links"]))
                            for m in P["analysis"]["methods"]}
+    if stat_choice is not None:
+        stat_choice[H.ADOPT["method"]] = H.ADOPT["stat"]
     A = H.analyze(src, neg, phase)
     gpu_s = rg["seconds"] + src["seconds"] + sum(n["seconds"] for n in negs)
     timing = {"registry_s": rg["seconds"], "sources": src["timing"], "sources_s": src["seconds"],
@@ -227,8 +229,7 @@ def main(phase: str = "pilot", out: str = "docs/results", note: str = "", n_shar
                  f"{H.N_CAL} set the cut-off only, {H.N_TEST} count false links only. Method and score types "
                  "were fixed from the pilot before this run.")
     meta = {"date": dt.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"), "gpu": src["gpu"], "note": note,
-            "cost": cost, "setup": setup, "n_src_queries_per_strength": sum(
-                1 for m in src["meta"] if m["strength"] == H.STRENGTHS[0]),
+            "cost": cost, "setup": setup,
             "negative_photos": n_neg_photos,
             "setup_lines": [
                 "photos: Unsplash Lite (research use, not redistributed), 512 x 512 centre crops; sources "
@@ -236,6 +237,8 @@ def main(phase: str = "pilot", out: str = "docs/results", note: str = "", n_shar
                 f"AI edit: SD 1.5 (`{H.SD15}`) img2img, {H.B.SD_STEPS} steps, CFG {H.B.SD_CFG}, strengths "
                 f"{', '.join(map(str, H.STRENGTHS))}; prompts: " + "; ".join(
                     f"{k} = \"{v}\"" for k, v in H.PROMPTS.items()),
+                f"cross-model check (full phase): SDXL-Turbo (`{H.SDXL_TURBO}`) img2img, {H.TURBO_STEPS} steps, "
+                "CFG 0, same strengths and prompts; the inversion still uses SD 1.5, which did not make these",
                 "shared as: none, JPEG 75, re-share (centre crop 80%, 0.5x, JPEG 75)",
                 f"DDIM inversion: empty prompt, no guidance, {len(H.INV_GRID) - 1} steps along img2img's own "
                 f"25-step grid, read out at t = {', '.join(map(str, H.INV_LEVELS))}",

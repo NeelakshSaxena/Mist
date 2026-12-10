@@ -51,6 +51,9 @@ SD15 = B.SD15
 PROMPTS = B.PROMPTS
 POSTS = B.POSTS
 STRENGTHS = (0.7, 0.9)
+SDXL_TURBO = B.SDXL_TURBO
+TURBO_STEPS = 10   # trailing spacing: strength 0.7 / 0.9 start at t = 699 / 899, a real heavy edit
+MODELS = {"pilot": ("sd15",), "full": ("sd15", "sdxl-turbo")}
 VIEWS = ((1.0, .5, .5), (0.9, .5, .5), (0.8, .5, .5), (0.7, .5, .5),
          (0.8, 0., 0.), (0.8, 0., 1.), (0.8, 1., 0.), (0.8, 1., 1.))
 INV_LEVELS = (481, 681, 881)            # img2img start for strength 0.5 / 0.7 / 0.9 (PNDM, 25 steps)
@@ -77,9 +80,11 @@ FUSIONS = {"layout": ["lab16", "dino_grid"],
            "all": ["phash", "lab16", "dino_grid", "inv", "inv_hp"]}
 SEARCH_POOL = ["phash", "clip", "dino", "lab8", "lab16", "dino_grid", "lat0", "lat0_hp", "inv", "inv_hp"]
 
-# Fixed after the pilot (development) phase and used unchanged in the full phase.
-# Set by the pilot results in docs/results/*-ai-lineage-heavy-pilot.md.
-ADOPT = {"method": "all", "stat": "z"}
+# Fixed after the pilot (development) phase and used unchanged in the full phase:
+# the best combination in the pilot's search with no false links there
+# (docs/results/2026-12-10-ai-lineage-heavy-pilot.md). Before the pilot it was "all" / "z".
+FUSIONS["adopt"] = ["lab8", "lab16", "inv", "inv_hp"]
+ADOPT = {"method": "adopt", "stat": "margin"}
 
 
 # ───────────────────────────── images ───────────────────────────────────────
@@ -131,14 +136,26 @@ class Models:
         self.clip = L.ClipEmbedder(device=device)
         self.dino = L.DinoEmbedder(device=device)
 
-    def edit(self, imgs, strength, prompt, seeds, batch=8):
-        """SD 1.5 img2img exactly as scripts/eval_lineage.py (same seeds give the same images)."""
+        self.turbo = None
+
+    def edit(self, model, imgs, strength, prompt, seeds, batch=8):
+        """img2img. SD 1.5 exactly as scripts/eval_lineage.py (same seeds give the same images);
+        SDXL-Turbo with TURBO_STEPS so that the strength is the real starting noise level."""
         out = []
+        if model == "sdxl-turbo" and self.turbo is None:
+            from diffusers import AutoPipelineForImage2Image
+            self.turbo = AutoPipelineForImage2Image.from_pretrained(
+                SDXL_TURBO, torch_dtype=self.torch.float16, variant="fp16").to(self.device)
+            self.turbo.set_progress_bar_config(disable=True)
         for i in range(0, len(imgs), batch):
             chunk = imgs[i:i + batch]
             gens = [self.torch.Generator("cuda").manual_seed(int(s)) for s in seeds[i:i + batch]]
-            res = self.sd([prompt] * len(chunk), image=B.Generators._pil(chunk), strength=strength,
-                          num_inference_steps=B.SD_STEPS, guidance_scale=B.SD_CFG, generator=gens)
+            if model == "sd15":
+                res = self.sd([prompt] * len(chunk), image=B.Generators._pil(chunk), strength=strength,
+                              num_inference_steps=B.SD_STEPS, guidance_scale=B.SD_CFG, generator=gens)
+            else:
+                res = self.turbo([prompt] * len(chunk), image=B.Generators._pil(chunk), strength=strength,
+                                 num_inference_steps=TURBO_STEPS, guidance_scale=0.0, generator=gens)
             out += [cv2.resize(x, (512, 512), interpolation=cv2.INTER_AREA) for x in B.Generators._bgr(res.images)]
         return out
 
@@ -287,7 +304,7 @@ def negative_jobs(phase, n_fresh=0):
             for s in STRENGTHS:
                 for p in PROMPTS:
                     for post in POSTS:
-                        jobs.append({"photo": ("old", i), "edit": (s, p), "seed": 20_000 + j, "post": post,
+                        jobs.append({"photo": ("old", i), "edit": ("sd15", s, p), "seed": 20_000 + j, "post": post,
                                      "split": "cal" if j % 2 == 0 else "test", "j": j, "kind": "ai"})
         for j, i in enumerate(P["plain_negatives"]):
             for post in POSTS:
@@ -296,8 +313,10 @@ def negative_jobs(phase, n_fresh=0):
         return jobs
     for k in range(n_fresh):
         split = "cal" if k < N_CAL else "test"
-        s, p = STRENGTHS[k % 2], list(PROMPTS)[(k // 2) % 2]
-        jobs.append({"photo": ("new", k), "edit": (s, p), "seed": 70_000 + k, "post": POSTS[k % 3],
+        models = MODELS[phase]
+        mdl = models[(k // 2) % len(models)]
+        s, p = STRENGTHS[k % 2], list(PROMPTS)[(k // (2 * len(models))) % 2]
+        jobs.append({"photo": ("new", k), "edit": (mdl, s, p), "seed": 70_000 + k, "post": POSTS[k % 3],
                      "split": split, "j": k, "kind": "ai"})
         jobs.append({"photo": ("new", k), "edit": None, "seed": None, "post": POSTS[(k + 1) % 3],
                      "split": split, "j": k, "kind": "plain"})
@@ -322,12 +341,13 @@ def build_registry(M, photos, phase):
 def source_jobs(phase):
     P = phase_plan(phase)
     jobs = []
-    for s in STRENGTHS:
-        for p in PROMPTS:
-            for post in POSTS:
-                for j, i in enumerate(P["sources"]):
-                    jobs.append({"photo": ("old", i), "edit": (s, p), "seed": P["seed"] + j, "post": post,
-                                 "j": j, "kind": "ai"})
+    for mdl in MODELS[phase]:
+        for s in STRENGTHS:
+            for p in PROMPTS:
+                for post in POSTS:
+                    for j, i in enumerate(P["sources"]):
+                        jobs.append({"photo": ("old", i), "edit": (mdl, s, p), "seed": P["seed"] + j,
+                                     "post": post, "j": j, "kind": "ai"})
     return jobs
 
 
@@ -353,8 +373,9 @@ def run_queries(M, inputs, jobs, reg_imgs, reg_feats, chunk=240):
     scores = {m: np.concatenate([p[m] for p in parts]) for m in parts[0]}
     meta = []
     for jb in jobs:
-        s, p = jb["edit"] if jb["edit"] else (None, None)
-        meta.append({"cond": f"sd15@{s}/{p}" if s else "untouched", "strength": s, "post": jb["post"],
+        mdl, s, p = jb["edit"] if jb["edit"] else (None, None, None)
+        meta.append({"cond": f"{mdl}@{s}/{p}" if s else "untouched", "strength": s, "model": mdl,
+                     "group": f"{mdl}@{s}" if s else None, "post": jb["post"],
                      "j": jb["j"], "split": jb.get("split"), "kind": jb["kind"]})
     timing["total_s"] = time.time() - t0
     return {"meta": meta, "scores": scores, "timing": timing}
@@ -369,13 +390,13 @@ def edit_jobs(M, imgs, jobs):
             out[k] = imgs[k]
         else:
             groups.setdefault(jb["edit"], []).append(k)
-    for (s, p), ks in groups.items():
+    for (mdl, s, p), ks in groups.items():
         # identical inputs and seeds share one generation (pilot: 3 posts of one edit)
         uniq: dict = {}
         for k in ks:
             uniq.setdefault((id(imgs[k]), jobs[k]["seed"]), []).append(k)
         keys = list(uniq)
-        gen = M.edit([imgs[uniq[u][0]] for u in keys], s, PROMPTS[p], [u[1] for u in keys])
+        gen = M.edit(mdl, [imgs[uniq[u][0]] for u in keys], s, PROMPTS[p], [u[1] for u in keys])
         for u, g in zip(keys, gen):
             for k in uniq[u]:
                 out[k] = g
@@ -438,15 +459,15 @@ def evaluate(S, qmeta, src_index):
             cc["top1"] += int(correct[r])
             cc["linked"] += int(linked[r])
         by_s = {}
-        for s in STRENGTHS:
-            sel = np.array([is_src[r] and qmeta[r]["strength"] == s for r in range(len(qmeta))])
-            by_s[str(s)] = {"n": int(sel.sum()), "top1": int(correct[sel].sum()), "linked": int(linked[sel].sum())}
+        for g in sorted({qmeta[r]["group"] for r in np.where(is_src)[0]}):
+            sel = np.array([is_src[r] and qmeta[r]["group"] == g for r in range(len(qmeta))])
+            by_s[g] = {"n": int(sel.sum()), "top1": int(correct[sel].sum()), "linked": int(linked[sel].sum())}
         res[k] = {"threshold": thr, "cal_queries": int(cal.sum()), "test_queries": int(test.sum()),
                   "test_false_links": int(fl.sum()),
                   "test_false_links_ai": int((fl & np.array([m.get("kind") == "ai" for m in qmeta])).sum()),
                   "test_photos": len({qmeta[r]["j"] for r in np.where(test)[0]}),
                   "test_photos_false": len({qmeta[r]["j"] for r in np.where(fl)[0]}),
-                  "by_strength": by_s, "cells": cells,
+                  "by_group": by_s, "cells": cells,
                   "linked_total": int(linked.sum()), "top1_total": int(correct.sum())}
     return res
 
@@ -470,7 +491,7 @@ def analyze(src, neg, phase, search=None):
                 r = evaluate(S, qmeta, src_index)
                 for stat, v in r.items():
                     found.append({"combo": list(combo), "stat": stat, "linked_total": v["linked_total"],
-                                  "top1_total": v["top1_total"], "by_strength": v["by_strength"],
+                                  "top1_total": v["top1_total"], "by_group": v["by_group"],
                                   "test_false_links": v["test_false_links"]})
         found.sort(key=lambda x: (-x["linked_total"], x["test_false_links"]))
         out["search"] = found[:25]
@@ -479,26 +500,28 @@ def analyze(src, neg, phase, search=None):
 
 # ───────────────────────────── report ───────────────────────────────────────
 
-def _cell(r, s):
-    b = r["by_strength"][str(s)]
-    return f"{b['linked']} ({b['top1']})"
+def _cell(r, g):
+    b = r["by_group"].get(g)
+    return f"{b['linked']} ({b['top1']})" if b else "-"
 
 
 def report_md(A, meta, phase, stat_choice=None) -> str:
     M_ = A["methods"]
     how = "score (fixed from pilot)" if stat_choice else "score (best on this set)"
-    n_s = meta["n_src_queries_per_strength"]
+    groups = sorted(M_["phash"]["top"]["by_group"])
+    n_g = M_["phash"]["top"]["by_group"][groups[0]]["n"]
     title = "pilot (development set)" if phase == "pilot" else "full (fresh test set)"
+    gh = " | ".join(f"{g} linked (top-1)" for g in groups)
     L_ = [f"# AI lineage after heavy AI edits: {title}", "",
           f"{meta['date']} on {meta['gpu']}. {meta.get('note', '')}", "",
-          "Can Mist name the registered photo that an AI image was made from, when SD 1.5 img2img ran at "
+          "Can Mist name the registered photo that an AI image was made from, when img2img ran at "
           "strength 0.7 or 0.9 and nobody stamped the output? The registry holds 500 photos, so a random "
           "guess is right 1 time in 500. " + meta["setup"], "",
           f"Cells: **linked** (top-1 correct and above the cut-off), with top-1 correct in brackets, out of "
-          f"{n_s} queries per strength (60 sources x 2 prompts x 3 ways of sharing). Cut-off = highest score "
+          f"{n_g} queries per column (60 sources x 2 prompts x 3 ways of sharing). Cut-off = highest score "
           "any calibration negative reached; false links are counted on separate test negatives.", "",
-          f"| method | {how} | 0.7 linked (top-1) | 0.9 linked (top-1) | false links / test queries | cut-off |",
-          "|---|---|---|---|---|---|"]
+          f"| method | {how} | {gh} | false links / test queries | cut-off |",
+          "|---|---|" + "---|" * len(groups) + "---|---|"]
     for m in A["order"]:
         if stat_choice and m in stat_choice:
             best = stat_choice[m]
@@ -506,11 +529,12 @@ def report_md(A, meta, phase, stat_choice=None) -> str:
             best = max(STATS, key=lambda s: (M_[m][s]["linked_total"], -M_[m][s]["test_false_links"]))
         r = M_[m][best]
         flag = " **(adopted)**" if (m, best) == (ADOPT["method"], ADOPT["stat"]) else ""
-        L_.append(f"| {m}{flag} | {best} | {_cell(r, 0.7)} | {_cell(r, 0.9)} | "
-                  f"{r['test_false_links']} / {r['test_queries']} | {r['threshold']:.3f} |")
+        L_.append(f"| {m}{flag} | {best} | " + " | ".join(_cell(r, g) for g in groups) +
+                  f" | {r['test_false_links']} / {r['test_queries']} | {r['threshold']:.3f} |")
     a = M_[ADOPT["method"]][ADOPT["stat"]]
-    L_ += ["", f"## Adopted method: `{ADOPT['method']}`, score `{ADOPT['stat']}`", "",
-           f"Fixed before this run. Linked {a['linked_total']} of {2 * n_s} source queries; "
+    L_ += ["", f"## Adopted method: `{ADOPT['method']}` = {' + '.join(FUSIONS.get(ADOPT['method'], []))}, "
+           f"score `{ADOPT['stat']}`", "",
+           f"Linked {a['linked_total']} of {len(groups) * n_g} source queries; "
            f"{a['test_false_links']} false links on {a['test_queries']} test negative queries "
            f"({a['test_photos_false']} of {a['test_photos']} photos; {a['test_false_links_ai']} of the false "
            "links were AI-edited negatives).", "",
@@ -522,10 +546,10 @@ def report_md(A, meta, phase, stat_choice=None) -> str:
                                           for x in cs) + " |")
     if "search" in A:
         L_ += ["", "## Best combinations found by search (chosen on these sources: optimistic)", "",
-               "| methods | score | 0.7 linked (top-1) | 0.9 linked (top-1) | false links (test) |",
-               "|---|---|---|---|---|"]
+               f"| methods | score | {gh} | false links (test) |",
+               "|---|---|" + "---|" * len(groups) + "---|"]
         for f in A["search"][:12]:
-            L_.append(f"| {' + '.join(f['combo'])} | {f['stat']} | {_cell(f, 0.7)} | {_cell(f, 0.9)} | "
-                      f"{f['test_false_links']} |")
+            L_.append(f"| {' + '.join(f['combo'])} | {f['stat']} | " + " | ".join(_cell(f, g) for g in groups) +
+                      f" | {f['test_false_links']} |")
     L_ += ["", "## Setup", ""] + [f"- {x}" for x in meta["setup_lines"]] + [f"- {meta['cost']}", ""]
     return "\n".join(L_)

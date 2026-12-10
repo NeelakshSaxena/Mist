@@ -14,7 +14,7 @@ def _fake(n_src=4, n_neg=6, n_reg=20, seed=0):
     for s in H.STRENGTHS:
         for j in range(n_src):
             meta_s.append({"cond": f"sd15@{s}/photo", "strength": s, "post": "none", "j": j,
-                           "split": None, "kind": "ai"})
+                           "split": None, "kind": "ai", "model": "sd15", "group": f"sd15@{s}"})
     for j in range(n_neg):
         meta_n.append({"cond": "untouched", "strength": None, "post": "none", "j": j,
                        "split": "cal" if j % 2 == 0 else "test", "kind": "plain"})
@@ -51,7 +51,7 @@ def test_report_renders():
     src, neg = _fake()
     A = H.analyze(src, neg, "pilot", search=True)
     meta = {"date": "d", "gpu": "g", "setup": "s", "setup_lines": ["x"], "cost": "c",
-            "n_src_queries_per_strength": 4}
+            }
     md = H.report_md(A, meta, "pilot")
     assert "| all" in md and "Best combinations" in md
 
