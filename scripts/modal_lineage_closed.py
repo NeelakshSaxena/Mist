@@ -268,8 +268,8 @@ def _figure(items, ranks, out_dir):
 
 
 @app.local_entrypoint()
-def main(phase: str = "smoke", out: str = "docs/results", note: str = "", src_shards: int = 2,
-         neg_shards: int = 5):
+def main(phase: str = "smoke", out: str = "docs/results", note: str = "", src_shards: int = 3,
+         neg_shards: int = 6):
     import sys
 
     import numpy as np

@@ -4,8 +4,8 @@ name: Mist lineage with closed editing models (Modal GPU)
 # (stand-ins for Nano Banana / ChatGPT: SDXL-Turbo, SD-Turbo), can a rebuilt "likely original"
 # (InstructPix2Pix undo, caption + depth ControlNet redraw) find the source in the registry?
 #   smoke (default): 4 sources, 16 negatives, 4 containers; checks the code end to end (~$0.2).
-#   full  (commit message contains "[phase:full]"): 60 sources, 1,200 unrelated photos, 9 L4
-#         containers, roughly 3-4 GPU-hours (~$3). Commits the report and README figures back.
+#   full  (commit message contains "[phase:full]"): 60 sources, 1,200 unrelated photos, 11 L4
+#         containers, about 4.7 GPU-hours from the smoke timing (~$3.8). Commits report + figures back.
 # Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
 on:
   push:
