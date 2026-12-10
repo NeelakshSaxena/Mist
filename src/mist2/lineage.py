@@ -134,8 +134,12 @@ class LineageIndex:
     (table `embeddings`) and searched by brute-force cosine.  Brute force is
     fine to ~10^5 images; use FAISS beyond that."""
 
-    def __init__(self, reg: Registry, embedder: Embedder, threshold: float | None = None):
-        self.reg, self.embedder, self.threshold = reg, embedder, threshold
+    def __init__(self, reg: Registry, embedder: Embedder, threshold: float | None = None,
+                 margin: bool = False):
+        # margin=True: the score is (best cosine - second best cosine), which
+        # measures how much the best match stands out from the rest of the
+        # registry instead of how similar it is in absolute terms.
+        self.reg, self.embedder, self.threshold, self.margin = reg, embedder, threshold, margin
         reg.db.execute("CREATE TABLE IF NOT EXISTS embeddings("
                        "image_id INTEGER NOT NULL, model TEXT NOT NULL, vec BLOB NOT NULL,"
                        "PRIMARY KEY(image_id, model))")
@@ -231,19 +235,48 @@ class Trace:
     chain: list = field(default_factory=list)  # image ids, matched record -> root
     score: float | None = None        # embedding cosine (route B)
     candidates: list = field(default_factory=list)
+    method: str | None = None         # fingerprint that matched (route B)
     note: str = ""
 
 
+def _phash_hits(img_bgr, reg: Registry, k: int = 5) -> list[tuple[int, float]]:
+    """Registry pHash lookup (multi-view, dihedral) as (image_id, cosine-equivalent)."""
+    hits = reg.search(img_bgr, max_dist=FP.HASH_BITS)[:k]
+    return [(r.image_id, 1 - 2 * d / FP.HASH_BITS) for r, d in hits if r is not None]
+
+
+def _by_root(hits, reg: Registry):
+    """Keep the best hit per original photo: an AI copy that was itself recorded
+    must not count as a rival of its own source when the margin is computed."""
+    best = {}
+    for iid, sc in hits:
+        chain = reg.lineage(iid)
+        root = chain[-1].image_id if chain else iid
+        if root not in best or sc > best[root][1]:
+            best[root] = (iid, sc)
+    return sorted(best.values(), key=lambda t: -t[1])
+
+
+def _score(hits, margin: bool) -> float:
+    if not hits:
+        return float("-inf")
+    return hits[0][1] - (hits[1][1] if len(hits) > 1 else 0.0) if margin else hits[0][1]
+
+
 def trace(img_bgr: np.ndarray, embed_key: bytes, reg: Registry,
-          index: LineageIndex | None = None, k: int = 5) -> Trace:
+          index: LineageIndex | None = None, k: int = 5,
+          phash_threshold: float | None = None, phash_margin: bool = False) -> Trace:
     """Where did this image come from?
 
     1. Stamp: read the watermark (directly or via fingerprint + alignment);
        if it verifies, follow `derived_from` to the root.  This is proof that
        the image carries a mark made with your key and that a signed record
        links it to the source.
-    2. Embedding: nearest registered image above `index.threshold`, reported
-       as likely derived from that record.  Evidence, not proof.
+    2. Fingerprint: the registry's own pHash (if `phash_threshold` is set),
+       then the embedding index; the best match whose score clears that
+       route's calibrated threshold is reported as likely derived from it.
+       The score is the similarity, or with margin=True the lead of the best
+       original over the runner-up.  Evidence, not proof.
     """
     from . import finder as F
     for key, what in ((lineage_key(embed_key), "lineage stamp"), (embed_key, "photo mark")):
@@ -253,16 +286,25 @@ def trace(img_bgr: np.ndarray, embed_key: bytes, reg: Registry,
             return Trace(True, True, "stamp", f.image_id, chain[-1], chain,
                          note=f"{what} verified via {f.route}; false-accept bound "
                               f"{min(1.0, 2 * f.false_accept):.1e} (two keys tried)")
-    if index is None or not len(index):
-        return Trace(False, note="no verified watermark and no embedding index")
-    hits = index.search(img_bgr, k)
-    best_id, best = hits[0]
-    if index.threshold is None or best < index.threshold:
-        return Trace(False, score=best, candidates=hits,
-                     note="no verified watermark; best embedding match below threshold"
-                     if index.threshold is not None else "no threshold set: calibrate first")
-    chain = [r.image_id for r in reg.lineage(best_id)] or [best_id]
-    return Trace(True, False, "embedding", best_id, chain[-1], chain,
-                 score=best, candidates=hits,
-                 note=f"likely derived (cosine {best:.3f} >= threshold {index.threshold:.3f}); "
-                      "similarity evidence, not proof")
+    routes = []
+    if phash_threshold is not None:
+        routes.append(("phash", _by_root(_phash_hits(img_bgr, reg, k), reg), phash_threshold, phash_margin))
+    if index is not None and len(index):
+        routes.append((index.embedder.name, _by_root(index.search(img_bgr, k), reg),
+                       index.threshold, index.margin))
+    if not routes:
+        return Trace(False, note="no verified watermark and no fingerprint route configured")
+    for name, hits, thr, margin in routes:
+        if thr is None or not hits:
+            continue
+        sc = _score(hits, margin)
+        if sc >= thr:
+            best_id = hits[0][0]
+            chain = [r.image_id for r in reg.lineage(best_id)] or [best_id]
+            what = "margin over the runner-up" if margin else "similarity"
+            return Trace(True, False, "embedding", best_id, chain[-1], chain, score=sc, candidates=hits,
+                         method=name, note=f"likely derived ({name} {what} {sc:.3f} >= {thr:.3f}); "
+                              "similarity evidence, not proof")
+    name, hits, _, margin = routes[-1]
+    return Trace(False, score=_score(hits, margin), candidates=hits,
+                 note="no verified watermark; no fingerprint match above its threshold")

@@ -137,3 +137,23 @@ def test_index_persists_in_registry_file(tmp_path, photos):
     reg.db.close()
     idx2 = L.LineageIndex(R.Registry(path), L.PHashEmbedder())
     assert idx2.ids == [r.image_id] and idx2.search(r.image)[0][1] > 0.99
+
+
+def test_registry_phash_route_and_margin(world, photos):
+    reg, _, _, srcs = world
+    unmarked = fake_ai_edit(cv2.GaussianBlur(srcs[1].image, (0, 0), 3))
+    t = L.trace(unmarked, KEY, reg, phash_threshold=0.2, phash_margin=True)
+    assert t.found and not t.proven and t.source_id == srcs[1].image_id
+    assert t.score == pytest.approx(t.candidates[0][1] - t.candidates[1][1])
+    assert not L.trace(photos[3], KEY, reg, phash_threshold=0.9, phash_margin=True).found
+
+
+def test_margin_ignores_own_recorded_copy(world):
+    reg, owner, idx, srcs = world
+    idx.margin, idx.threshold = True, 0.05
+    d = L.record_derivative(fake_ai_edit(srcs[0].image), srcs[0].image_id, KEY, owner, reg,
+                            model="m", index=idx)
+    # an unstamped look-alike of the recorded copy: copy and source are one root, not rivals
+    t = L.trace(cv2.GaussianBlur(d.image, (0, 0), 3), KEY, reg, idx)
+    assert t.found and t.source_id == srcs[0].image_id
+    assert len({c[0] for c in t.candidates}) == len(t.candidates)

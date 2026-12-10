@@ -41,6 +41,7 @@ PROMPTS = {"photo": "a high quality photograph", "oil": "an oil painting, impres
 SD_STRENGTHS = (0.3, 0.5, 0.7, 0.9)
 SD_STEPS, SD_CFG = 25, 7.5
 POSTS = ("none", "jpeg75", "reshare")
+SCORES = ("cos", "margin")
 SPLITS = {"sources": 60, "distractors": 440, "ai_negatives": 60, "plain_negatives": 100}
 KEY = b"mist-lineage-eval-key-not-secret"
 
@@ -184,15 +185,15 @@ class PHashMultiView:
         self.mat = np.stack([np.frombuffer(h, np.uint8) for v in views for h in v])
         self.n = len(reg_imgs)
 
-    def top1(self, imgs):
+    def topk(self, imgs, k=3):
         out = []
         for im in imgs:
             d = np.full(self.n, 999)
             for v in self.FP.dihedral_variants(im):
                 x = self.FP._POP[self.mat ^ np.frombuffer(self.FP.phash256(v), np.uint8)[None]].sum(1)
                 np.minimum.at(d, self.owner, x)
-            k = int(d.argmin())
-            out.append((k, 1 - 2 * int(d[k]) / 256))
+            top = np.argsort(d, kind="stable")[:k]
+            out.append([(int(j), 1 - 2 * int(d[j]) / 256) for j in top])
         return out
 
 
@@ -260,44 +261,56 @@ def run(photo_paths: list[str], device="cuda") -> dict:
                        np.concatenate([rq["clip"][1], rq["dino"][1]], 1) / np.sqrt(2))
     for name, (rv, qv) in rq.items():
         s = qv @ rv.T
-        methods[name] = list(zip(s.argmax(1).tolist(), s.max(1).tolist()))
+        top = np.argsort(-s, axis=1)[:, :3]
+        methods[name] = [[(int(j), float(s[r, j])) for j in top[r]] for r in range(len(qv))]
     print(f"embeddings {time.time() - te:.0f}s", flush=True)
     tp = time.time()
-    methods = {"phash": PHashMultiView(registered).top1(queries), **methods}
+    methods = {"phash": PHashMultiView(registered).topk(queries), **methods}
     print(f"phash {time.time() - tp:.0f}s", flush=True)
 
-    # 5) scores
+    # 5) scores: "cos" = best similarity, "margin" = best minus runner-up
+    def score(h, kind):
+        return h[0][1] - h[1][1] if kind == "margin" else h[0][1]
+
     res = {}
     for name, hits in methods.items():
-        neg = [(m, h) for m, h in zip(meta, hits) if m["who"] != "src"]
-        cal = [h[1] for m, h in neg if m["j"] % 2 == 0]
-        thr = max(cal)
-        held = [(m, h) for m, h in neg if m["j"] % 2 == 1]
-        fl = [m for m, h in held if h[1] >= thr]
-        r = {"threshold": thr, "calibration_queries": len(cal),
-             "heldout_queries": len(held), "heldout_false_links": len(fl),
-             "heldout_photos": len({(m["who"], m["j"]) for m, _ in held}),
-             "heldout_photos_false": len({(m["who"], m["j"]) for m in fl}),
-             "false_link_conditions": sorted({f"{m['cond']}|{m['post']}" for m in fl}),
-             "cells": {}}
-        for c in [cond_name(c) for c in conditions()]:
-            for post in POSTS:
-                rows = [(m, h) for m, h in zip(meta, hits)
-                        if m["who"] == "src" and m["cond"] == c and m["post"] == post]
-                top1 = sum(h[0] == m["j"] for m, h in rows)
-                linked = sum(h[0] == m["j"] and h[1] >= thr for m, h in rows)
-                r["cells"][f"{c}|{post}"] = {
-                    "n": len(rows), "top1": top1, "linked": linked,
-                    "linked_ci": wilson(linked, len(rows)),
-                    "mean_true_score": float(np.mean([h[1] for m, h in rows if h[0] == m["j"]] or [np.nan]))}
-        res[name] = r
+        res[name] = {}
+        for kind in SCORES:
+            neg = [(m, h) for m, h in zip(meta, hits) if m["who"] != "src"]
+            cal = [score(h, kind) for m, h in neg if m["j"] % 2 == 0]
+            thr = max(cal)
+            held = [(m, h) for m, h in neg if m["j"] % 2 == 1]
+            fl = [m for m, h in held if score(h, kind) >= thr]
+            r = {"threshold": thr, "calibration_queries": len(cal),
+                 "heldout_queries": len(held), "heldout_false_links": len(fl),
+                 "heldout_photos": len({(m["who"], m["j"]) for m, _ in held}),
+                 "heldout_photos_false": len({(m["who"], m["j"]) for m in fl}),
+                 "false_link_conditions": sorted({f"{m['cond']}|{m['post']}" for m in fl}),
+                 "cells": {}}
+            for c in [cond_name(c) for c in conditions()]:
+                for post in POSTS:
+                    rows = [(m, h) for m, h in zip(meta, hits)
+                            if m["who"] == "src" and m["cond"] == c and m["post"] == post]
+                    top1 = sum(h[0][0] == m["j"] for m, h in rows)
+                    linked = sum(h[0][0] == m["j"] and score(h, kind) >= thr for m, h in rows)
+                    r["cells"][f"{c}|{post}"] = {"n": len(rows), "top1": top1, "linked": linked,
+                                                 "linked_ci": wilson(linked, len(rows))}
+            r["linked_total"] = sum(x["linked"] for x in r["cells"].values())
+            res[name][kind] = r
+    best_kind = {m: max(SCORES, key=lambda k: res[m][k]["linked_total"]) for m in res}
 
     # 6) route A: stamp + trace end to end (index = CLIP+DINOv2, threshold from step 5)
     ts = time.time()
     ens = L.EnsembleEmbedder([clip, dino])
-    idx = L.LineageIndex(reg, ens, threshold=res["clip+dino"]["threshold"])
-    # sources under their registry IDs, distractors under negative placeholder IDs
-    idx.add_vectors(src_ids + [-(k + 1) for k in range(n["distractors"])], rq["clip+dino"][0])
+    k_e, k_p = best_kind["clip+dino"], best_kind["phash"]
+    idx = L.LineageIndex(reg, ens, threshold=res["clip+dino"][k_e]["threshold"], margin=k_e == "margin")
+    # distractors go into the registry too (plain records, no watermark needed)
+    dist_ids = []
+    for i in split["distractors"]:
+        iid = reg.new_image_id()
+        reg.register(imgs[i], cv2.imencode(".png", imgs[i])[1].tobytes(), owner, iid)
+        dist_ids.append(iid)
+    idx.add_vectors(src_ids + dist_ids, rq["clip+dino"][0])
     base = outs[("src", "sd15", 0.5, "photo")]
     stamped = [L.record_derivative(g, src_ids[j], KEY, owner, reg, model=SD15,
                                    prompt=PROMPTS["photo"], index=idx) for j, g in enumerate(base)]
@@ -306,8 +319,10 @@ def run(photo_paths: list[str], device="cuda") -> dict:
     for j, s in enumerate(stamped):
         for post, im in (("none", s.image), ("jpeg75", jpeg(s.image)), ("reshare", reshare(s.image)),
                          ("regenerated_sd15@0.3", regen[j])):
-            t = L.trace(im, KEY, reg, idx)
+            t = L.trace(im, KEY, reg, idx, phash_threshold=res["phash"][k_p]["threshold"],
+                        phash_margin=k_p == "margin")
             stamp_rows.append({"post": post, "found": t.found, "proven": t.proven, "route": t.route,
+                               "method": t.method,
                                "correct": t.found and t.source_id == src_ids[j],
                                "chain_len": len(t.chain)})
     stamp = {}
@@ -315,18 +330,25 @@ def run(photo_paths: list[str], device="cuda") -> dict:
         rows = [r for r in stamp_rows if r["post"] == post]
         stamp[post] = {"n": len(rows),
                        "proven_correct": sum(r["proven"] and r["correct"] for r in rows),
-                       "embedding_correct": sum(r["route"] == "embedding" and r["correct"] for r in rows),
+                       "phash_correct": sum(r["method"] == "phash" and r["correct"] for r in rows),
+                       "embedding_correct": sum(r["method"] not in (None, "phash") and r["route"] == "embedding"
+                                                and r["correct"] for r in rows),
                        "wrong": sum(r["found"] and not r["correct"] for r in rows),
                        "not_found": sum(not r["found"] for r in rows)}
-    stamp_info = {"strengths": [s.strength for s in stamped],
+    stamp_info = {"phash_score": k_p, "embedding_score": k_e, "strengths": [s.strength for s in stamped],
                   "psnr_vs_ai_output": [W.psnr(base[j], s.image) for j, s in enumerate(stamped)],
                   "chain_ok": reg.verify_chain()[0]}
     print(f"stamp test {time.time() - ts:.0f}s", flush=True)
 
     return {"splits": n, "conditions": [cond_name(c) for c in conditions()], "posts": list(POSTS),
-            "methods": res, "source_mark_kept": mark_kept, "stamp": stamp, "stamp_info": stamp_info,
+            "methods": res, "best_score": best_kind, "source_mark_kept": mark_kept, "stamp": stamp, "stamp_info": stamp_info,
             "seconds": time.time() - t0, "generation_seconds": gen_seconds,
-            "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"}
+            "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
+            # per-query top-3 (registry index, score) so thresholds can be re-studied offline;
+            # indices only: 0..59 = sources, 60.. = distractors
+            "queries": {"meta": meta,
+                        "top3": {m: [[[j, round(sc, 4)] for j, sc in h] for h in hits]
+                                 for m, hits in methods.items()}}}
 
 
 # ───────────────────────────── report ───────────────────────────────────────
@@ -348,33 +370,41 @@ def report_md(R_, meta) -> str:
           f"{R_['splits']['ai_negatives']} unregistered photos went through the same AI edits and "
           f"{R_['splits']['plain_negatives']} more were left untouched: these are the negatives.", "",
           "## Route B: fingerprint match, no cooperation from the AI", "",
-          "**Linked** = the nearest registered photo is the true source *and* its similarity is above a "
-          "threshold set so that no negative in the calibration half linked to anything. Cells show "
-          f"linked out of {n_src}; top-1 (nearest is right, ignoring the threshold) in brackets.", ""]
+          "**Linked** = the nearest registered photo is the true source *and* its score clears a "
+          "threshold set so that no negative in the calibration half linked to anything. Two scores: "
+          "*cos* = similarity to the best match; *margin* = how far the best match leads the runner-up. "
+          f"Cells: linked with cos / linked with margin (top-1: nearest is right, no threshold), out of {n_src}.", ""]
     for post in R_["posts"]:
         L_ += [f"**Shared as: {post}**", "", "| AI edit | " + " | ".join(order) + " |",
                "|---|" + "---|" * len(order)]
         for c in R_["conditions"]:
-            cells = [M[m]["cells"][f"{c}|{post}"] for m in order]
-            L_.append(f"| {c} | " + " | ".join(f"{x['linked']} ({x['top1']})" for x in cells) + " |")
+            k = f"{c}|{post}"
+            L_.append(f"| {c} | " + " | ".join(
+                f"{M[m]['cos']['cells'][k]['linked']} / {M[m]['margin']['cells'][k]['linked']} "
+                f"({M[m]['cos']['cells'][k]['top1']})" for m in order) + " |")
         L_.append("")
     L_ += ["**False links on held-out negatives** (photos the threshold never saw):", "",
-           "| method | threshold (cosine) | false links / queries | photos with any false link |",
-           "|---|---|---|---|"]
+           "| method | score | threshold | false links / queries | photos with any false link | linked, all cells |",
+           "|---|---|---|---|---|---|"]
     for m in order:
-        r = M[m]
-        L_.append(f"| {m} | {r['threshold']:.3f} | {r['heldout_false_links']} / {r['heldout_queries']} | "
-                  f"{r['heldout_photos_false']} / {r['heldout_photos']} |")
+        for kind in ("cos", "margin"):
+            r = M[m][kind]
+            L_.append(f"| {m} | {kind} | {r['threshold']:.3f} | {r['heldout_false_links']} / "
+                      f"{r['heldout_queries']} | {r['heldout_photos_false']} / {r['heldout_photos']} | "
+                      f"{r['linked_total']} |")
     L_ += ["", "## Route A: stamped by the generator (cooperative)", "",
            f"The {n_src} SD 1.5 @ 0.5 \"photo\" outputs were recorded with `lineage.record_derivative()` "
            "(signed record pointing at the source + a lineage watermark), then traced with "
-           "`lineage.trace()` (CLIP+DINOv2 index as the fallback).", "",
-           "| shared as | proven by stamp | linked by fingerprint | wrong source | not found |",
-           "|---|---|---|---|---|"]
+           "`lineage.trace()`.", "",
+           "| shared as | proven by stamp | linked by pHash | linked by CLIP+DINOv2 | wrong source | not found |",
+           "|---|---|---|---|---|---|"]
     for post, s in R_["stamp"].items():
-        L_.append(f"| {post} | {s['proven_correct']}/{s['n']} | {s['embedding_correct']}/{s['n']} | "
-                  f"{s['wrong']} | {s['not_found']} |")
+        L_.append(f"| {post} | {s['proven_correct']}/{s['n']} | {s['phash_correct']}/{s['n']} | "
+                  f"{s['embedding_correct']}/{s['n']} | {s['wrong']} | {s['not_found']} |")
     si = R_["stamp_info"]
+    L_ += ["", f"Fallbacks used the registry's pHash ({si['phash_score']} score) first, then "
+           f"CLIP+DINOv2 ({si['embedding_score']} score), each with the threshold from Route B. "
+           "The registry holds the sources, the distractors and the 60 recorded AI outputs."]
     L_ += ["", f"Stamp strength {min(si['strengths'])}-{max(si['strengths'])}, PSNR vs the AI output "
            f"{np.mean(si['psnr_vs_ai_output']):.1f} dB on average; registry chain verifies: {si['chain_ok']}.", "",
            "## Context: does the source photo's own watermark survive the AI edit?", "",
@@ -390,10 +420,10 @@ def report_md(R_, meta) -> str:
            "- embeddings: CLIP `openai/clip-vit-large-patch14`, DINOv2 `facebook/dinov2-base` (CLS); "
            "clip+dino = mean of the two cosines; phash = Mist's current multi-view pHash finder",
            "- threshold: maximum score of any negative query with an even index; false links counted on "
-           "odd-index negatives only",
+           "odd-index negatives only; margin = best score minus second-best over the 500 registered photos",
            f"- {meta['cost']}", "",
            f"Sample size: {n_src} sources per cell, so a cell's 95% interval is roughly +/-10 points "
            "near the middle and +/-5 near the ends. The false-link check uses "
-           f"{R_['methods']['clip+dino']['heldout_photos']} held-out photos: zero false links there "
+           f"{R_['methods']['clip+dino']['cos']['heldout_photos']} held-out photos: zero false links there "
            "bounds the rate at about 1 in 30 photos (95%), not 1 in 100,000.", ""]
     return "\n".join(L_)
