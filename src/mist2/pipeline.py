@@ -111,6 +111,6 @@ def verify(img_bgr: np.ndarray, embed_key: bytes, reg: Registry) -> dict:
         "found": True, "route": f.route, "watermark_verified": f.verified,
         "image_id": f.image_id, "owner_pub": f.owner_pub,
         "registered_at": rec.body["created_at"] if rec else None,
-        "signature_valid": Registry.verify_signature(rec) if rec else None,
+        "signature_valid": reg.verify_record(rec) if rec else None,
         "false_accept_bound": f.false_accept, "note": f.note,
     }

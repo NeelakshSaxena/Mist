@@ -2,10 +2,11 @@ numpy
 scipy
 opencv-python
 reedsolo
-cryptography
+cryptography>=48   # 48+ needed for ML-DSA (VEIL v2 hybrid keys)
 scikit-image
 scikit-learn   # bench only (bundled sample photos)
 pytest
+rfc3161-client     # optional: RFC 3161 timestamps for VEIL v2 checkpoints
 # optional: AI cloak + scripts/eval_ai_protection.py
 # torch
 # diffusers
