@@ -18,12 +18,12 @@ class FakeFaceID:
 
 
 class FakeProtector:
-    def __init__(self, steps):
-        pass
+    def __init__(self, steps, eps=4 / 255):
+        self.d = max(1, round(eps * 255 * 0.75))
 
     def __call__(self, img):
-        out = np.clip(img.astype(np.int16) + 3, 0, 255).astype(np.uint8)
-        return out, 40.0
+        out = np.clip(img.astype(np.int16) + self.d, 0, 255).astype(np.uint8)
+        return out, 40.0 - self.d
 
 
 class FakeGen:
@@ -61,7 +61,7 @@ def test_transfer_plumbing(monkeypatch):
     md = T.report_md(S, res, {"gpu": "cpu", "date": "test", "cost": "n/a", "note": "plumbing"})
     assert "sdxl-turbo" in md and "Failed:" in md and "Same person" in md
     cells = S["models"]["sd15"]["cells"]
-    assert [c["condition"] for c in cells] == E.COND_ORDER
+    assert [c["condition"] for c in cells] == ["clean", "clean_jpeg75", "mist", "mist_jpeg75"]
     assert "d_match_ci" in cells[2]
 
 
@@ -102,3 +102,35 @@ def test_turbo_steps_give_two_denoising_steps():
     for s in (0.2, 0.25, 0.3, 0.4, 0.5):
         assert int(T.n_steps(T.MODELS["sdxl-turbo"], s) * s) == 2
     assert T.n_steps(T.MODELS["sd15"], 0.3) == 30
+
+
+def test_second_cloak_strength(monkeypatch, tmp_path):
+    """eps 8 adds two inputs, keeps eps 4 under its old name, and caches each separately."""
+    calls = []
+
+    class CountingProtector(FakeProtector):
+        def __call__(self, img):
+            calls.append(self.d)
+            return super().__call__(img)
+
+    monkeypatch.setattr(E, "FaceID", FakeFaceID)
+    monkeypatch.setattr(E, "Protector", CountingProtector)
+    monkeypatch.setattr(E, "face_crop", lambda p: np.full((512, 512, 3), 100 + 10 * int(p[1]), np.uint8))
+    monkeypatch.setattr(T, "Img2Img", FakeGen)
+    monkeypatch.setattr(E, "COND_ORDER", list(E.COND_ORDER))
+    monkeypatch.setattr(E, "COND_LABEL", dict(E.COND_LABEL))
+    people = {f"p{i}": [f"p{i}a", f"p{i}b"] for i in range(3)}
+    T.run(people, n_ids=3, models=("sdxl-turbo",), cloak_cache=str(tmp_path))          # eps 4 only
+    assert len(calls) == 3
+    r = T.run(people, n_ids=3, models=("sdxl-turbo",), cloak_cache=str(tmp_path), cloak_eps=(4, 8))
+    assert len(calls) == 6 and r["timing"]["cloaks_from_cache"] == 3                  # eps 4 reused
+    assert r["cloak_eps"] == [4, 8]
+    rows = r["per_model"]["sdxl-turbo"]["rows"]
+    assert {x["condition"] for x in rows} == {"clean", "clean_jpeg75", "mist", "mist_jpeg75",
+                                              "mist_e8", "mist_e8_jpeg75"}
+    S = T.summarise(r)
+    conds = [c["condition"] for c in S["models"]["sdxl-turbo"]["cells"]]
+    assert conds[-2:] == ["mist_e8", "mist_e8_jpeg75"]
+    md = T.report_md(S, r, {"note": "", "gpu": "cpu", "date": "", "cost": ""})
+    assert "cloak 8/255, then JPEG-75" in md and "eps 4/255 and 8/255" in md
+    assert S["inputs"]["mist_e8"]["psnr"] < S["inputs"]["mist"]["psnr"]

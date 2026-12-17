@@ -26,7 +26,7 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 GPU = os.environ.get("MIST_MODAL_GPU", "L4")
 L4_USD_PER_HOUR = 0.80
 GPU_TIMEOUT_MIN = int(os.environ.get("ARENA_GPU_TIMEOUT_MIN", "80"))
-BUDGET_MIN = 62          # stop starting new models after this many minutes
+BUDGET_MIN = float(os.environ.get("ARENA_BUDGET_MIN", "62"))   # stop starting new models after this many minutes
 
 image = (
     modal.Image.debian_slim(python_version="3.11")
@@ -149,15 +149,16 @@ def prepare(models: list) -> dict:
 
 
 @app.function(gpu=GPU, cpu=4, memory=24576, timeout=GPU_TIMEOUT_MIN * 60, volumes={"/cache": cache})
-def run_transfer(n_ids: int, models: list, cloak_steps: int, strengths) -> dict:
+def run_transfer(n_ids: int, models: list, cloak_steps: int, strengths, cloak_eps=(4,),
+                 budget_min: float = 62.0) -> dict:
     _env()
     cache.reload()
     os.environ["HF_HUB_OFFLINE"] = "1"      # weights were fetched on CPU; never download on the GPU
     from scripts import arena_transfer as T
     from scripts import eval_face_recreation as E
     # Protected photos are kept in this private volume so later runs skip the cloak (about 45 s each).
-    res = T.run(E.load_lfw("/cache/lfw"), n_ids, tuple(models), cloak_steps, budget_min=BUDGET_MIN,
-                strengths=strengths, cloak_cache="/cache/arena_cloaks")
+    res = T.run(E.load_lfw("/cache/lfw"), n_ids, tuple(models), cloak_steps, budget_min=budget_min,
+                strengths=strengths, cloak_cache="/cache/arena_cloaks", cloak_eps=tuple(cloak_eps))
     cache.commit()
     return res
 
@@ -165,8 +166,9 @@ def run_transfer(n_ids: int, models: list, cloak_steps: int, strengths) -> dict:
 @app.local_entrypoint()
 def main(gpu_ids: int = 60, models: str = "sdxl-turbo sd-turbo sd15", cloak_steps: int = 100,
          strengths: str = "0.5", n_unsplash: int = 100, cpu_suites: bool = True, tag: str = "",
-         out: str = "docs/results", note: str = ""):
-    """strengths: "0.5" for every model, or per model: "sdxl-turbo=0.2,0.3 sd-turbo=0.3"."""
+         out: str = "docs/results", note: str = "", cloak_eps: str = "4"):
+    """strengths: "0.5" for every model, or per model: "sdxl-turbo=0.2,0.3 sd-turbo=0.3".
+    cloak_eps: cloak strengths in 1/255, e.g. "4 8" (4 is read from the cloak cache when present)."""
     import sys
     sys.path.insert(0, str(REPO))
     from src.mist2.arena.transforms import TRANSFORMS
@@ -184,7 +186,8 @@ def main(gpu_ids: int = 60, models: str = "sdxl-turbo sd-turbo sd15", cloak_step
     cpu_job = arena_cpu.spawn(n_unsplash, list(TRANSFORMS), commit) if cpu_suites else None
     if gpu_ids:
         print("prepare:", prepare.remote(mlist), flush=True)
-        res = run_transfer.remote(gpu_ids, mlist, cloak_steps, st)
+        res = run_transfer.remote(gpu_ids, mlist, cloak_steps, st, [int(e) for e in cloak_eps.split()],
+                                  BUDGET_MIN)   # read here, where the workflow's env is set
         from scripts import arena_transfer as T
         S = T.summarise(res)
         mins = res["seconds"] / 60
@@ -194,7 +197,7 @@ def main(gpu_ids: int = 60, models: str = "sdxl-turbo sd-turbo sd15", cloak_step
                         "charges not included)"}
         md = T.report_md(S, res, meta)
         idmap = {p: i + 1 for i, p in enumerate(res["ids"])}
-        keep = {"meta": meta, "summary": S, "timing": res["timing"], "skipped": res["skipped"], "errors": res.get("errors"), "strengths": st,
+        keep = {"meta": meta, "summary": S, "timing": res["timing"], "skipped": res["skipped"], "errors": res.get("errors"), "strengths": st, "cloak_eps": res.get("cloak_eps"),
                 "rows": {m: [{**r, "id": idmap[r["id"]]} for r in v["rows"]] for m, v in res["per_model"].items()},
                 "inputs": [{**r, "id": idmap[r["id"]]} for r in res["inputs"]]}
         pathlib.Path(out, f"{date}-arena-transfer{suffix}.md").write_text(md, encoding="utf-8")

@@ -93,10 +93,11 @@ class Img2Img:
 
 def run(people, n_ids: int = 60, models=("sdxl-turbo", "sd-turbo", "sd15"), cloak_steps: int = 100,
         budget_min: float = 60.0, insightface_root: str = "/cache/insightface", seed: int = 0,
-        strengths=(STRENGTH,), cloak_cache: str | None = None) -> dict:
+        strengths=(STRENGTH,), cloak_cache: str | None = None, cloak_eps=(4,)) -> dict:
     """strengths: one list for all models, or {model: [strengths]}.
     cloak_cache: folder where protected photos are kept between runs (private volume),
-    so repeat runs skip the 45 s/photo cloak."""
+    so repeat runs skip the 45 s/photo cloak.
+    cloak_eps: cloak strengths in 1/255 units; each adds a Mist and a Mist+JPEG input."""
     from scripts import eval_face_recreation as E
     t0 = time.time()
     timing = {}
@@ -112,39 +113,46 @@ def run(people, n_ids: int = 60, models=("sdxl-turbo", "sd-turbo", "sd15"), cloa
     impostor += [E.cos(e_src[p], e_src[q]) for p in ids for q in ids if p < q]
 
     t = time.time()
-    prot = None
+    eps_list = [int(e) for e in cloak_eps]
+    register_conditions(eps_list)
+    prots = {}
     conds, inputs, cached = {}, [], 0
     for n, p in enumerate(ids):
-        mist = psnr = None
-        cpath = None
-        if cloak_cache:
-            import hashlib
-            import os
+        conds[p] = {"clean": src[p], "clean_jpeg75": E.jpeg(src[p])}
+        psnrs = {}
+        for eps in eps_list:
+            mist = psnr = None
+            cpath = None
+            if cloak_cache:
+                import hashlib
+                import os
 
-            import cv2
-            h = hashlib.sha256(src[p].tobytes() + f"|steps={cloak_steps}|eps=4/255|v1".encode()).hexdigest()[:24]
-            cpath = os.path.join(cloak_cache, h + ".png")
-            if os.path.exists(cpath):
-                mist = cv2.imread(cpath)
-                psnr = float(open(cpath + ".psnr").read())
-                cached += 1
-        if mist is None:
-            if prot is None:
-                prot = E.Protector(cloak_steps)
-            mist, psnr = prot(src[p])
-            if cpath:
-                os.makedirs(cloak_cache, exist_ok=True)
-                cv2.imwrite(cpath, mist)
-                open(cpath + ".psnr", "w").write(repr(psnr))
-        conds[p] = {"clean": src[p], "clean_jpeg75": E.jpeg(src[p]), "mist": mist, "mist_jpeg75": E.jpeg(mist)}
+                import cv2
+                h = hashlib.sha256(src[p].tobytes() + f"|steps={cloak_steps}|eps={eps}/255|v1".encode()).hexdigest()[:24]
+                cpath = os.path.join(cloak_cache, h + ".png")
+                if os.path.exists(cpath):
+                    mist = cv2.imread(cpath)
+                    psnr = float(open(cpath + ".psnr").read())
+                    cached += 1
+            if mist is None:
+                if eps not in prots:
+                    prots[eps] = E.Protector(cloak_steps, eps=eps / 255.0)
+                mist, psnr = prots[eps](src[p])
+                if cpath:
+                    os.makedirs(cloak_cache, exist_ok=True)
+                    cv2.imwrite(cpath, mist)
+                    open(cpath + ".psnr", "w").write(repr(psnr))
+            c = cond_name(eps)
+            conds[p][c], conds[p][c + "_jpeg75"] = mist, E.jpeg(mist)
+            psnrs[c] = psnrs[c + "_jpeg75"] = psnr
         for c, img in conds[p].items():
             e = fid(img)
-            inputs.append({"id": p, "condition": c, "psnr": psnr if c.startswith("mist") else float("nan"),
+            inputs.append({"id": p, "condition": c, "psnr": psnrs.get(c, float("nan")),
                            "ssim_in": E.ssim(src[p], img), "in_detected": int(e is not None),
                            "in_sim_ref": E.cos(e, e_ref[p])})
         if n % 10 == 9:
             print(f"  protected {n + 1}/{len(ids)} ({(time.time() - t) / (n + 1):.1f} s each)", flush=True)
-    del prot
+    del prots
     _free()
     timing["protect"] = time.time() - t
     timing["cloaks_from_cache"] = cached
@@ -181,13 +189,30 @@ def run(people, n_ids: int = 60, models=("sdxl-turbo", "sd-turbo", "sd15"), cloa
         out[m] = {"rows": rows, "inputs": inputs, "genuine": genuine, "impostor": impostor,
                   "ids": ids, "strengths": m_str}
     return {"per_model": out, "ids": ids, "inputs": inputs, "timing": timing, "skipped": skipped, "errors": errors,
-            "seconds": time.time() - t0, "n_ids": len(ids), "cloak_steps": cloak_steps,
+            "seconds": time.time() - t0, "n_ids": len(ids), "cloak_steps": cloak_steps, "cloak_eps": eps_list,
             "gpu": (_torch().cuda.get_device_name(0) if _torch() is not None and _torch().cuda.is_available()
                     else "cpu")}
 
 
+def cond_name(eps: int) -> str:
+    """eps 4/255 keeps the old name "mist", so earlier results stay comparable."""
+    return "mist" if eps == 4 else f"mist_e{eps}"
+
+
+def register_conditions(eps_list) -> None:
+    """Teach the shared summary/report code about extra cloak strengths."""
+    from scripts import eval_face_recreation as E
+    for eps in eps_list:
+        c = cond_name(eps)
+        if c not in E.COND_ORDER:
+            E.COND_ORDER += [c, c + "_jpeg75"]
+            E.COND_LABEL[c] = f"Mist, cloak {eps}/255"
+            E.COND_LABEL[c + "_jpeg75"] = f"Mist, cloak {eps}/255, then JPEG-75"
+
+
 def summarise(res: dict) -> dict:
     from scripts import eval_face_recreation as E
+    register_conditions(res.get("cloak_eps", [4]))
     S = {"models": {}}
     for m, r in res["per_model"].items():
         s = E.summarise(r, None)
@@ -208,7 +233,8 @@ def report_md(S: dict, res: dict, meta: dict) -> str:
               f"{cal['n_impostor']} clean impostor pairs). Clean genuine pairs pass: "
               f"{100 * cal['clean_true_match_rate']:.0f}% of {cal['n_genuine']}.", ""]
     L += [f"- people: {res['n_ids']} (LFW, seed 0; the first 30 of the earlier face test are among them)",
-          f"- Mist: cloak eps 4/255, {res['cloak_steps']} steps, optimised on `stabilityai/sd-vae-ft-mse`, then watermark",
+          f"- Mist: cloak eps {' and '.join(f'{e}/255' for e in res.get('cloak_eps', [4]))}, {res['cloak_steps']} steps, "
+          f"optimised on `stabilityai/sd-vae-ft-mse`, then watermark",
           f"- edit: img2img, prompt \"{PROMPT}\", same seed for every condition; turbo models always "
           f"take 2 denoising steps, SD 1.5 takes 30 steps x strength (CFG 7.5)",
           f"- GPU: {meta.get('gpu')} | {meta.get('date')} | {meta.get('cost')}", ""]
