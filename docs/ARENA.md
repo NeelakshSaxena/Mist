@@ -88,6 +88,24 @@ SD-Turbo, one JPEG-75 re-save removes most or all of the effect at these strengt
 Read together: the cloak is a measurable but small and fragile effect on models it was
 not optimised for, and it should not be described as protection against them.
 
+**Third run, cloak twice as strong** ([`2026-12-17-arena-transfer-eps8.md`](results/2026-12-17-arena-transfer-eps8.md),
+same 60 people; the 4/255 rows repeat run 2 exactly from cached cloaks):
+
+| model | strength | cloak | Mist: change | Mist then JPEG-75: change | PSNR |
+|---|---|---|---|---|---|
+| SD-Turbo | 0.3 | 4/255 | −13 pts [−22, −5] | +0 pts [+0, +0] | 40.1 dB |
+| SD-Turbo | 0.3 | 8/255 | −30 pts [−42, −18] | −5 pts [−12, +0] | 36.6 dB |
+| SD-Turbo | 0.4 | 4/255 | −20 pts [−30, −10] | −5 pts [−12, +0] | 40.1 dB |
+| SD-Turbo | 0.4 | 8/255 | −47 pts [−60, −33] | −13 pts [−23, −5] | 36.6 dB |
+| SDXL-Turbo | 0.2 | 4/255 | −12 pts [−20, −5] | −12 pts [−22, −3] | 40.1 dB |
+| SDXL-Turbo | 0.2 | 8/255 | −12 pts [−22, −3] | −10 pts [−18, −2] | 36.6 dB |
+
+Doubling the budget roughly doubles the effect on SD-Turbo before any re-save, and
+JPEG-75 still removes most of it (about three quarters). Against SDXL-Turbo it buys
+nothing measurable. It costs 3.5 dB of image quality. So a bigger budget is not the fix
+for the JPEG problem; the cloak would have to be optimised through JPEG (EOT), which is
+the `cloak/pipeline-eot` branch's idea and the next thing worth measuring.
+
 ## Also in this branch
 
 * `fingerprint.HashIndex.add` was quadratic (it copied the whole matrix on each add). With
