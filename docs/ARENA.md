@@ -101,7 +101,7 @@ same 60 people; the 4/255 rows repeat run 2 exactly from cached cloaks):
 | SDXL-Turbo | 0.2 | 8/255 | −12 pts [−22, −3] | −10 pts [−18, −2] | 36.6 dB |
 
 Doubling the budget roughly doubles the effect on SD-Turbo before any re-save, and
-JPEG-75 still removes most of it (about three quarters). Against SDXL-Turbo it buys
+JPEG-75 still removes three quarters or more of it. Against SDXL-Turbo it buys
 nothing measurable. It costs 3.5 dB of image quality. So a bigger budget is not the fix
 for the JPEG problem; the cloak would have to be optimised through JPEG (EOT), which is
 the `cloak/pipeline-eot` branch's idea and the next thing worth measuring.
