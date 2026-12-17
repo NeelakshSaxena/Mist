@@ -1,0 +1,23 @@
+Registered photos (image IDs): {"coffee": 337297372748, "cat": 492186870047, "rocket": 789586552465, "astronaut": 879476783773, "cells": 591243755371, "camera": 542179494347}
+
+A. The generator records its output: lineage.record_derivative(ai_image, source=coffee)
+   signed record for the AI image:
+     image_id: 888609312596
+     derived_from: 337297372748
+     model: stand-in img2img
+     prompt_sha256: 23cfdd4d35eeda322b52fe13850f763f13e44ade5b37fbd6e7698356518d0f2a
+     note: AI output derived from #337297372748
+     signature: 3140fe5a2b10ce70e0a2e503... (64 bytes, Ed25519)
+   stamp costs 38.8 dB PSNR
+   someone re-shares it (80% size, JPEG 75); you trace that copy:
+   lineage.trace -> {"found": true, "proven": true, "route": "stamp", "image_id": 888609312596, "source_id": 337297372748, "chain": [888609312596, 337297372748], "method": null, "note": "lineage stamp verified via watermark; false-accept bound 4.8e-06 (two keys tried)"}
+
+B. The same AI copy, but nothing was recorded or stamped; re-shared the same way
+   (traced against the six photos only, before A's record was added)
+   lineage.trace -> {"found": true, "proven": false, "route": "embedding", "image_id": 337297372748, "source_id": 337297372748, "chain": [337297372748], "method": "phash", "note": "likely derived (phash margin over the runner-up 0.203 >= 0.195); similarity evidence, not proof", "score": 0.203}
+
+C. A photo Mist never registered, re-shared the same way
+   lineage.trace -> {"found": false, "proven": false, "route": null, "image_id": null, "source_id": null, "chain": [], "method": null, "note": "no verified watermark; no fingerprint match above its threshold", "score": 0.047}
+
+D. The registered coffee photo itself, re-shared: the ordinary check
+   pipeline.verify -> {"verdict": "verified", "found": true, "image_id": 337297372748, "key_status": "active", "matches_registered_image": true, "fingerprint_distance": 4}

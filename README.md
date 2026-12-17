@@ -126,7 +126,7 @@ pip install -r requirements-mist2.txt
 Command line:
 
 ```bash
-python -m src.mist2.cli init    --dir mistdata                    # creates embed.key + owner.key (back them up)
+python -m src.mist2.cli init    --dir mistdata                    # asks for a passphrase; writes embed.keyring + owner.key.enc (back them up)
 python -m src.mist2.cli protect photo.jpg photo_mist.png --dir mistdata
 python -m src.mist2.cli verify  repost.jpg --dir mistdata         # is this ours?
 python -m src.mist2.cli find    ./downloaded_candidates --dir mistdata
@@ -152,7 +152,9 @@ From Python:
 import os, cv2
 from src.mist2 import pipeline, registry as R
 
-embed_key = os.urandom(32)                 # keep secret: needed to read the mark
+from src.mist2.veil.keystore import Keyring
+
+embed_key = Keyring.generate()             # keep secret: reads and writes the mark (rotatable; see docs/KEYS.md)
 owner, owner_pub = R.generate_owner_keys() # keep secret: signs your registry records
 reg = R.Registry("registry.db")
 
@@ -173,9 +175,12 @@ out = lineage.record_derivative(ai_image, res.image_id, embed_key, owner, reg,
 open("ai_out.png", "wb").write(out.published_bytes)        # stamped, signed, points to photo.jpg
 
 t = lineage.trace(cv2.imread("found_somewhere.jpg"), embed_key, reg)
-# proven: Trace(found=True, proven=True, route='stamp', source_id=<photo.jpg's id>, chain=[...])
-# no stamp left: proven=False, route='embedding', method='phash' (a likely match, not proof)
+# stamped:  found=True, proven=True,  route='stamp',     chain=[<AI image id>, <photo.jpg id>]
+# no stamp: found=True, proven=False, route='embedding', method='phash'  (a likely match, not proof)
+# unknown:  found=False
 ```
+
+Real output for all three cases is in [AI lineage, step by step](#ai-lineage-step-by-step).
 
 To use the cloak: `pip install torch diffusers` and add `--cloak`
 (GPU recommended; the first run downloads the `stabilityai/sd-vae-ft-mse` VAE).
@@ -244,6 +249,53 @@ chart of the measured result rather than pictures:
 - A stronger cloak aimed at the whole SD pipeline and trained through JPEG and resizing
   ([PR #6](https://github.com/NeelakshSaxena/Mist/pull/6)) was 0.01 ArcFace cosine better after JPEG,
   weaker without it, and 30× slower. It stays an experiment.
+
+### AI lineage, step by step
+
+AI lineage answers one question about an AI image you find online: *which of my registered photos
+was it made from?* `python -m scripts.lineage_walkthrough` shows the whole flow on a CPU in about
+6 seconds. It registers six sample photos, makes an AI-style copy of the coffee photo, and traces
+four images. The copy is a **CPU stand-in** for img2img (OpenCV stylisation plus a colour shift),
+so the example runs anywhere; real Stable Diffusion copies are in the next section.
+
+![Registered coffee photo; its AI-style copy stamped (proven), the same copy unstamped (likely), and an unregistered photo (not found)](docs/assets/lineage/walkthrough.jpg)
+
+**1. Register the photo.** `pipeline.protect()` watermarks it and writes a signed record.
+
+**2. Record the AI copy where it is made.** The app or model wrapper that generates the copy calls
+`lineage.record_derivative()`. That writes a second signed record pointing back at the photo, and
+stamps the copy with its own ID (about 39 dB PSNR, so not visible):
+
+```text
+image_id:      888609312596
+derived_from:  337297372748          <- the coffee photo
+model:         stand-in img2img
+prompt_sha256: 23cfdd4d...6518d0f2a  <- a hash, so the prompt itself is not stored
+signature:     3140fe5a2b10ce70...   (64 bytes, Ed25519)
+```
+
+**3. Trace whatever turns up.** Each copy below was resized to 80% and saved as JPEG 75 first, as a
+social site would. These are the real answers from `lineage.trace()`:
+
+| Image found online | Answer | Route | Why |
+|---|---|---|---|
+| A. AI copy, stamped at creation | **proven**: coffee photo, chain `888609312596 → 337297372748` | stamp | the stamp read with your key, and a signed record links it to the photo; false-accept bound 4.8 × 10⁻⁶ |
+| B. Same AI copy, never recorded | **likely**: coffee photo | pHash | coffee's hash led the other five photos by 26 of 256 bits, just over the 25-bit cut-off. Evidence, not proof |
+| C. A photo Mist never saw | **not found** | none | no mark, and no registered photo close enough (best lead 0.047) |
+| D. The coffee photo itself | **verified** (`pipeline.verify`) | watermark | mark read, record signed, picture matches the record (fingerprint distance 4 of 256 bits) |
+
+The full printed output is in [`walkthrough.txt`](docs/assets/lineage/walkthrough.txt). Image IDs
+change on every run because the keys are new each time.
+
+What this shows, and what it does not:
+
+- **Proof needs the stamp.** Only route A is proof, and only because the generator recorded the copy.
+  Mist cannot stamp images that other people's AI tools make.
+- **Without a stamp it is a similarity guess.** Case B only just cleared the cut-off. On real Stable
+  Diffusion 1.5 copies the pHash route linked 47 of 360 at strength 0.7 and 1 of 360 at 0.9 (see
+  [Results](#results)).
+- **A no is not proof of innocence.** "Not found" means no registered photo was close enough. The
+  image could still be a heavy edit of one of yours.
 
 ### Tracing an AI copy back to the photo it came from
 
