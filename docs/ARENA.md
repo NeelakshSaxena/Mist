@@ -106,6 +106,15 @@ nothing measurable. It costs 3.5 dB of image quality. So a bigger budget is not 
 for the JPEG problem; the cloak would have to be optimised through JPEG (EOT), which is
 the `cloak/pipeline-eot` branch's idea and the next thing worth measuring.
 
+**Fourth run, cloak trained through JPEG: did not finish.** The code is in this branch:
+`cloak(eot="jpeg")` pulls the latent of the cloaked image and of one differentiable
+JPEG round trip (quality 60-90) to the target at every step, for the same GPU time as
+the plain cloak; the benchmark calls it variant `8j`. The run (Actions run 50051178225,
+Dec 17) made 50 of the 60 cloaks (45 s each) and then Modal disabled the workspace at
+about 42 GPU minutes, most likely because the credit ran out. No results, so nothing
+is known yet about whether JPEG training helps. To repeat it, push `.github/arena-run.env`
+as it stands with `[arena:gpu]` once the Modal workspace has credit.
+
 ## Also in this branch
 
 * `fingerprint.HashIndex.add` was quadratic (it copied the whole matrix on each add). With
