@@ -195,6 +195,9 @@ def lineage_key(embed_key: bytes) -> bytes:
     interfere (measured on the CPU test photos: the new stamp then fails after
     resize + JPEG for some ID pairs).  A separate key gives a near-orthogonal
     pattern, so both marks can be read independently."""
+    from .veil.keystore import Keyring
+    if isinstance(embed_key, Keyring):
+        return embed_key.derive(b"mist2/lineage-stamp")
     return hmac.new(embed_key, b"mist2/lineage-stamp", hashlib.sha256).digest()
 
 

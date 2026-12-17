@@ -76,8 +76,11 @@ and the command-line flow end to end.
 * **OpenTimestamps (Bitcoin)** is not implemented.
 * **C2PA export** is not implemented; the manifest's soft bindings are shaped so a
   later C2PA exporter can reuse them.
-* **The watermark is still private.** Its tag uses one symmetric key, so only the
-  key holder can read it. The manifest is what a third party can check.
+* **The watermark is still private.** Its tag uses a symmetric key, so only the
+  key holder can read it. The manifest is what a third party can check. Since the
+  key-hardening branch the keys are encrypted at rest, can be rotated and revoked, and
+  a valid mark on the wrong picture is no longer reported as verified: see
+  [KEYS.md](KEYS.md).
 * **Trust is the verifier's choice.** A manifest proves which key signed and when;
   publish your key id somewhere people already trust you (your site, GitHub profile).
 * **Registration is not authorship.** Whoever registers first is on record first.

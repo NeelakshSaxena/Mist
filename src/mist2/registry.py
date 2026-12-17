@@ -210,6 +210,20 @@ class Registry:
         r = self.db.execute("SELECT reference FROM log WHERE image_id=?", (image_id,)).fetchone()
         return cv2.imdecode(np.frombuffer(r[0], np.uint8), 1) if r and r[0] else None
 
+    def binding_distance(self, image_id: int, img_bgr: np.ndarray) -> int | None:
+        """Smallest pHash distance (of 256 bits) between this image, in any of its 8
+        flips/rotations, and the registered image's stored views (full frame, crops,
+        small rotations).  None when the record has no stored views."""
+        views = [bytes(r[0]) for r in self.db.execute(
+            "SELECT phash FROM views WHERE image_id=?", (image_id,))]
+        row = self.db.execute("SELECT phash FROM log WHERE image_id=?", (image_id,)).fetchone()
+        if row:
+            views.append(bytes(row[0]))
+        if not views:
+            return None
+        qs = [FP.phash256(v) for v in FP.dihedral_variants(img_bgr)]
+        return min(FP.hamming(q, v) for q in qs for v in views)
+
     def search(self, img_bgr: np.ndarray, max_dist: int = 64, dihedral: bool = True):
         """Fingerprint lookup -> [(Record, hamming_distance)]."""
         variants = FP.dihedral_variants(img_bgr) if dihedral else [img_bgr]

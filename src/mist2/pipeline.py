@@ -78,6 +78,10 @@ def protect(img_bgr: np.ndarray, embed_key: bytes, owner_priv, reg: Registry,
     elif vae is None:
         warnings.append("no VAE supplied: image is watermarked but NOT cloaked against AI")
 
+    from .veil.keystore import active_key
+    embed_key, epoch = active_key(embed_key)
+    if epoch is not None:                       # signed: which key epoch marked this photo
+        extra = {**(extra or {}), "wm_epoch": epoch}
     image_id = reg.new_image_id()
     chosen = None
     for s in STRENGTH_LADDER:
@@ -101,16 +105,50 @@ def protect(img_bgr: np.ndarray, embed_key: bytes, owner_priv, reg: Registry,
     return ProtectResult(pub, raw, image_id, rec, s, psnr_total, cloak_info, checks, warnings)
 
 
-def verify(img_bgr: np.ndarray, embed_key: bytes, reg: Registry) -> dict:
-    """Does this image carry a valid mist2 mark that this registry knows?"""
+def verify(img_bgr: np.ndarray, embed_key, reg: Registry) -> dict:
+    """Does this image carry a valid mist2 mark that this registry knows?
+
+    `embed_key` is a keystore.Keyring or plain key bytes.  `verdict` is the one
+    field to read; the rest say why:
+
+      verified             mark verified, signed record valid, picture matches the record
+      key_revoked          as above, but the key that read the mark was revoked as leaked:
+                           the mark is no longer evidence; the fingerprint match and the
+                           signed record still are
+      mark_on_other_image  valid mark, but this picture does not look like the one
+                           registered under that ID: a copied or forged mark (or an edit
+                           beyond what the fingerprint tolerates)
+      wrong_key_epoch      mark read with another key epoch than the record names: forged
+      bad_record           record signature does not verify
+      unknown_id           mark verified but the ID is not in this registry
+      similar_only         looks like a registered image; no mark confirmed
+    """
     f = F.check_image("input", img_bgr, reg, embed_key)
     if f is None:
         return {"found": False}
     rec = reg.get(f.image_id) if f.image_id is not None else None
+    sig_ok = reg.verify_record(rec) if rec else None
+    rec_epoch = rec.body.get("wm_epoch") if rec else None
+    if not f.verified:
+        verdict = "similar_only"
+    elif rec is None:
+        verdict = "unknown_id"
+    elif not sig_ok:
+        verdict = "bad_record"
+    elif rec_epoch is not None and f.epoch is not None and rec_epoch != f.epoch:
+        verdict = "wrong_key_epoch"
+    elif f.bound is False:
+        verdict = "mark_on_other_image"
+    elif f.key_status == "revoked":
+        verdict = "key_revoked"
+    else:
+        verdict = "verified"
     return {
-        "found": True, "route": f.route, "watermark_verified": f.verified,
+        "found": True, "verdict": verdict, "route": f.route, "watermark_verified": f.verified,
         "image_id": f.image_id, "owner_pub": f.owner_pub,
         "registered_at": rec.body["created_at"] if rec else None,
-        "signature_valid": reg.verify_record(rec) if rec else None,
+        "signature_valid": sig_ok,
+        "key_epoch": f.epoch, "key_status": f.key_status, "record_key_epoch": rec_epoch,
+        "matches_registered_image": f.bound, "fingerprint_distance": f.bind_hamming,
         "false_accept_bound": f.false_accept, "note": f.note,
     }
