@@ -57,3 +57,33 @@ def test_robust_cloak_runs_and_respects_budget():
     r = cloak.cloak(im, vae, eps=4 / 255, steps=8, robust=True)
     assert r.image.shape == im.shape and r.linf <= 4.5
     assert np.isfinite(r.loss_start) and np.isfinite(r.loss_end)
+
+
+def test_jpeg_eot_mode_only_uses_jpeg(monkeypatch):
+    """eot="jpeg" sends every step through the JPEG round trip, never the mixed purifier."""
+    used = []
+    monkeypatch.setattr(cloak, "_purify", lambda x, rng: (_ for _ in ()).throw(AssertionError("mixed used")))
+    real = cloak.diff_jpeg
+
+    def spy(x, q=75):
+        used.append(q)
+        return real(x, q)
+    monkeypatch.setattr(cloak, "diff_jpeg", spy)
+
+    class TinyVAE(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.conv = torch.nn.Conv2d(3, 4, 8, stride=8)
+
+        def encode(self, x):
+            class D:
+                pass
+            d = D(); d.latent_dist = D(); d.latent_dist.mean = self.conv(x)
+            return d
+    vae = TinyVAE().eval()
+    im = cv2.resize(_photo(), (64, 64), interpolation=cv2.INTER_AREA)
+    r = cloak.cloak(im, vae, eps=8 / 255, steps=6, eot="jpeg")
+    assert len(used) == 6 and all(60 <= q <= 90 for q in used)
+    assert r.linf <= 8.5
+    with pytest.raises(ValueError):
+        cloak.cloak(im, vae, steps=1, eot="blur")

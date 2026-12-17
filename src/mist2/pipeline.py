@@ -65,13 +65,14 @@ class ProtectResult:
 
 def protect(img_bgr: np.ndarray, embed_key: bytes, owner_priv, reg: Registry,
             vae=None, cloak_eps: float | None = 4 / 255.0, cloak_steps: int = 60,
+            cloak_eot: str = "mixed",
             fmt: str = "png", min_psnr: float = 34.0, original_bytes: bytes | None = None,
             note: str = "", extra: dict | None = None,
             self_tests: dict | None = None) -> ProtectResult:
     from . import cloak as C
     warnings, cloak_info, base = [], None, img_bgr
     if vae is not None and cloak_eps:
-        cr = C.cloak(img_bgr, vae, eps=cloak_eps, steps=cloak_steps)
+        cr = C.cloak(img_bgr, vae, eps=cloak_eps, steps=cloak_steps, eot=cloak_eot)
         base = cr.image
         cloak_info = {"eps_255": cloak_eps * 255, "linf": cr.linf, "psnr": cr.psnr,
                       "loss_start": cr.loss_start, "loss_end": cr.loss_end}

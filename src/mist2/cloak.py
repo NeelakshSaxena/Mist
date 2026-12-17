@@ -33,6 +33,10 @@ and 47->46% (eps 6), within noise, for ~45% more GPU time: see docs/MIST2.md,
 *Measured results*. Pass `robust=False` for the old single-augmentation
 behaviour (EOT-lite).
 
+`eot="jpeg"` (Dec 2026, ARENA run 4) trains every step against a JPEG round
+trip at quality 60-90 instead of a random mix, for the same GPU time per step.
+JPEG-75 is the purification that removed most of the effect in ARENA runs 1-3.
+
 HONEST LIMITS
 -------------
 * This is a cost-raising measure, not a guarantee.  Published work shows
@@ -219,16 +223,29 @@ def _purify(x, rng):
     return (x + torch.randn_like(x) * float(rng.uniform(0.005, 0.02))).clamp(0, 1), "noise"
 
 
+def _purify_jpeg(x, rng):
+    """JPEG-only purification for eot="jpeg": quality 60-90, centred on the 75 we test."""
+    return diff_jpeg(x, int(rng.integers(60, 91))), "jpeg"
+
+
+EOT_MODES = ("mixed", "jpeg")
+
+
 def cloak(img_bgr: np.ndarray, vae, eps: float = DEFAULT_EPS, steps: int = 60,
           target_bgr: np.ndarray | None = None, max_side: int = 1024,
-          augment: bool = True, seed: int = 0, robust: bool = True) -> CloakResult:
+          augment: bool = True, seed: int = 0, robust: bool = True,
+          eot: str = "mixed") -> CloakResult:
     """Return a cloaked copy of `img_bgr` (uint8 BGR, same size).
 
     robust=True (default): each step minimises the latent loss of the cloaked
     image and of one randomly purified copy (JPEG / blur / resize / noise), aiming
     for an effect that survives re-saving (measured gain so far: within noise).
-    robust=False: old EOT-lite augmentation."""
+    robust=False: old EOT-lite augmentation.
+    eot="jpeg": the purified copy is always a JPEG round trip (quality 60-90)."""
     import torch
+    if eot not in EOT_MODES:
+        raise ValueError(f"eot must be one of {EOT_MODES}, not {eot!r}")
+    purify = _purify_jpeg if eot == "jpeg" else _purify
     device = next(vae.parameters()).device
     H, W = img_bgr.shape[:2]
     s = min(1.0, max_side / max(H, W))
@@ -250,7 +267,7 @@ def cloak(img_bgr: np.ndarray, vae, eps: float = DEFAULT_EPS, steps: int = 60,
     for i in range(steps):
         x = (x0 + delta * mask).clamp(0, 1)
         if augment and robust:
-            xp, _ = _purify(x, rng)
+            xp, _ = purify(x, rng)
             xin = torch.cat([x, xp], 0)                       # clean + purified copy
             loss = ((_encode(vae, xin) - z_t) ** 2).mean()   # pull both latents to target
         else:

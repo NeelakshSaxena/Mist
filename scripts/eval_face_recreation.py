@@ -141,18 +141,20 @@ def cos(a, b):
 class Protector:
     """Mist exactly as a user would run it with --cloak: cloak (eps 4/255) then watermark."""
 
-    def __init__(self, cloak_steps: int = 100, eps: float = 4 / 255.0, device: str = "cuda"):
+    def __init__(self, cloak_steps: int = 100, eps: float = 4 / 255.0, device: str = "cuda",
+                 eot: str = "mixed"):
         from src.mist2 import cloak as C, registry as R
         self.vae = C.load_vae(CLOAK_VAE, device)
         self.key = os.urandom(32)
         self.owner, _ = R.generate_owner_keys()
         self.reg = R.Registry()
-        self.steps, self.eps = cloak_steps, eps
+        self.steps, self.eps, self.eot = cloak_steps, eps, eot
 
     def __call__(self, img):
         from src.mist2 import pipeline
         r = pipeline.protect(img, self.key, self.owner, self.reg, vae=self.vae,
-                             cloak_eps=self.eps, cloak_steps=self.steps)
+                             cloak_eps=self.eps, cloak_steps=self.steps,
+                             cloak_eot=self.eot)
         return r.image, r.psnr_total
 
 

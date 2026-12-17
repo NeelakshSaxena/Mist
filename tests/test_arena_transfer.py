@@ -18,8 +18,8 @@ class FakeFaceID:
 
 
 class FakeProtector:
-    def __init__(self, steps, eps=4 / 255):
-        self.d = max(1, round(eps * 255 * 0.75))
+    def __init__(self, steps, eps=4 / 255, eot="mixed"):
+        self.d = max(1, round(eps * 255 * 0.75)) + (1 if eot == "jpeg" else 0)
 
     def __call__(self, img):
         out = np.clip(img.astype(np.int16) + self.d, 0, 255).astype(np.uint8)
@@ -134,3 +134,37 @@ def test_second_cloak_strength(monkeypatch, tmp_path):
     md = T.report_md(S, r, {"note": "", "gpu": "cpu", "date": "", "cost": ""})
     assert "cloak 8/255, then JPEG-75" in md and "eps 4/255 and 8/255" in md
     assert S["inputs"]["mist_e8"]["psnr"] < S["inputs"]["mist"]["psnr"]
+
+
+def test_jpeg_trained_variant(monkeypatch, tmp_path):
+    """"8j" is its own cloak: own condition, own label, own cache entry, plain 8 reused."""
+    made = []
+
+    class CountingProtector(FakeProtector):
+        def __init__(self, steps, eps=4 / 255, eot="mixed"):
+            super().__init__(steps, eps, eot)
+            self.eot = eot
+
+        def __call__(self, img):
+            made.append(self.eot)
+            return super().__call__(img)
+
+    monkeypatch.setattr(E, "FaceID", FakeFaceID)
+    monkeypatch.setattr(E, "Protector", CountingProtector)
+    monkeypatch.setattr(E, "face_crop", lambda p: np.full((512, 512, 3), 100 + 10 * int(p[1]), np.uint8))
+    monkeypatch.setattr(T, "Img2Img", FakeGen)
+    monkeypatch.setattr(E, "COND_ORDER", list(E.COND_ORDER))
+    monkeypatch.setattr(E, "COND_LABEL", dict(E.COND_LABEL))
+    people = {f"p{i}": [f"p{i}a", f"p{i}b"] for i in range(3)}
+    T.run(people, n_ids=3, models=("sdxl-turbo",), cloak_cache=str(tmp_path), cloak_eps=(8,))
+    assert made == ["mixed"] * 3
+    r = T.run(people, n_ids=3, models=("sdxl-turbo",), cloak_cache=str(tmp_path), cloak_eps=(8, "8j"))
+    assert made[3:] == ["jpeg"] * 3 and r["timing"]["cloaks_from_cache"] == 3
+    assert r["cloak_eps"] == [8, "8j"]
+    rows = r["per_model"]["sdxl-turbo"]["rows"]
+    assert {x["condition"] for x in rows} == {"clean", "clean_jpeg75", "mist_e8", "mist_e8_jpeg75",
+                                              "mist_e8j", "mist_e8j_jpeg75"}
+    S = T.summarise(r)
+    md = T.report_md(S, r, {"note": "", "gpu": "cpu", "date": "", "cost": ""})
+    assert "cloak 8/255 JPEG-trained, then JPEG-75" in md and "8/255 and 8/255 JPEG-trained" in md
+    assert T.parse_variant("8J") == (8, "jpeg") and T.norm_variant("4") == 4

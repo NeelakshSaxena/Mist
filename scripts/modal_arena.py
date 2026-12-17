@@ -185,8 +185,9 @@ def main(gpu_ids: int = 60, models: str = "sdxl-turbo sd-turbo sd15", cloak_step
     commit = os.environ.get("GITHUB_SHA", "")
     cpu_job = arena_cpu.spawn(n_unsplash, list(TRANSFORMS), commit) if cpu_suites else None
     if gpu_ids:
+        from scripts import arena_transfer as T0
         print("prepare:", prepare.remote(mlist), flush=True)
-        res = run_transfer.remote(gpu_ids, mlist, cloak_steps, st, [int(e) for e in cloak_eps.split()],
+        res = run_transfer.remote(gpu_ids, mlist, cloak_steps, st, [T0.norm_variant(e) for e in cloak_eps.split()],
                                   BUDGET_MIN)   # read here, where the workflow's env is set
         from scripts import arena_transfer as T
         S = T.summarise(res)
